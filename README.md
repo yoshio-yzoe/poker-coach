@@ -1,4 +1,4 @@
-# Heads-Up Poker Coach
+# Poker Coach
 
 [日本語](#日本語) | [English](#english)
 
@@ -6,7 +6,7 @@
 
 ## 日本語
 
-ブラウザで遊べる、ヘッズアップ・ノーリミットホールデムの練習アプリです。Botと対戦し、終わったハンドをAIにレビューしてもらえます。
+ブラウザで遊べる、ノーリミットホールデムの練習アプリです。2〜8人のテーブルでBotと対戦し、終わったハンドをAIにレビューしてもらえます。
 
 ### 特徴
 
@@ -16,13 +16,14 @@
 - **ハンドごとのレビューとセッションの振り返り**（どちらも次の2通りで使えます）
   - **AI用にコピー:** レビュー用のプロンプトとハンド履歴をコピーして、お好きなAIチャットに貼り付けます。APIキーは不要です。
   - **Claudeでレビュー:** Anthropic APIキーを入れると、アプリ内でレビューが返ってきて、そのまま質問を続けられます。
+- **人数とCPUの強さを選べる:** 2人（ヘッズアップ）〜8人。CPUは「標準」と「強い（GTO寄り）」から選べます（次のハンドから反映）。
 - **日本語と英語の切り替え**
 - **成績の保存:** 進行中のハンドとセッション成績（収支、bb/100など）を、ブラウザ内に保存します。「リセット」を押すまで残ります。
 
 ### 遊び方
 
 1. https://yoshio-yzoe.github.io/poker-coach/ にアクセスします（または `index.html` をブラウザで開きます）。
-2. Botとハンドをプレイします（スタックは各100bb）。
+2. 人数とCPUの強さを選び、Botとハンドをプレイします（スタックは毎ハンド各100bb）。
 3. ハンドが終わったら「このハンドをレビュー」を押します。複数ハンドをまとめて見たいときは「セッションを振り返る」を押します。
 4. 「AI用にコピー」でAIチャットに貼り付けるか、「Claudeでレビュー」を使います。
 
@@ -35,9 +36,9 @@
 
 ### Botについて
 
-このBotは GTO ソルバーではなく、簡易なルールベースのBotです。
+どちらのCPUも GTO ソルバーではなく、ルールベースのBotです。「強い」は、ポジション別のオープンレンジ、エクイティ実現率を考慮したコール判断、ベットサイズに応じたブラフ比率など、GTOの考え方を取り入れた近似です（オープンソースのソルバーは AGPL で、ヘッズアップのポストフロップ専用かつ計算が重いため組み込んでいません）。
 
-- プリフロップのハンド評価には Chen 式を使っています。
+- 「標準」はプリフロップのハンド評価に Chen 式を使います。「強い」はランダムなハンドに対するエクイティから作ったハンド順位を使います。
 - あなたのレンジは、アクションごとに重み付けで絞り込みます。
 - エクイティはモンテカルロ法で計算します。
 
@@ -51,7 +52,7 @@ MIT（[LICENSE](LICENSE)）
 
 ## English
 
-A browser-based practice app for heads-up no-limit hold'em. Play against a bot, then get an AI review of each hand you finish.
+A browser-based practice app for no-limit hold'em. Play against bots at a 2- to 8-player table, then get an AI review of each hand you finish.
 
 ### Features
 
@@ -61,13 +62,14 @@ A browser-based practice app for heads-up no-limit hold'em. Play against a bot, 
 - **Hand reviews and session reviews** (both available in two ways)
   - **Copy for AI:** Copies a review prompt and the hand history so you can paste them into any AI chat. No API key needed.
   - **Review with Claude:** Add an Anthropic API key to get reviews in the app and ask follow-up questions.
+- **Choose the table size and CPU strength:** 2 (heads-up) to 8 players, and "Standard" or "Strong (GTO-inspired)" bots (applies from the next hand).
 - **Japanese and English UI**
 - **Saved progress:** The current hand and your session stats (net result, bb/100, etc.) are stored in your browser until you select "Reset".
 
 ### How to play
 
 1. Visit https://yoshio-yzoe.github.io/poker-coach/, or open `index.html` in a browser.
-2. Play hands against the bot (100bb stacks).
+2. Pick the table size and CPU strength, then play (everyone starts each hand with 100bb).
 3. When a hand ends, select "Review this hand". To look back over several hands, select "Review session".
 4. Use "Copy for AI" to paste into an AI chat, or "Review with Claude".
 
@@ -80,9 +82,9 @@ A browser-based practice app for heads-up no-limit hold'em. Play against a bot, 
 
 ### About the bot
 
-The bot is a simple rule-based opponent, not a GTO solver.
+Neither CPU level is a GTO solver; both are rule-based. "Strong" approximates GTO ideas: positional opening ranges, calls discounted by equity realization, and bluff ratios tied to bet size. (Open-source solvers are AGPL-licensed, heads-up postflop only and too slow to embed here.)
 
-- Preflop hand strength uses the Chen formula.
+- "Standard" ranks preflop hands with the Chen formula; "Strong" uses a ranking built from equity against random hands.
 - Your range is narrowed by reweighting hands after each of your actions.
 - Equity is computed by Monte Carlo simulation.
 

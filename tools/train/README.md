@@ -1,0 +1,69 @@
+# Training the "Strong" CPU
+
+These tools produce the two blocks of generated data in `index.html`:
+
+- `PF_DATA`: preflop strategies for 2-8 players, solved with CFR (`cfr/pfcfr.cpp`).
+- `STRONG_PARAMS`: the Strong CPU's postflop and range-reading parameters, tuned with CMA-ES (`tune.js`).
+
+The app itself stays a single file with no build step. Everything here is only needed to regenerate that data.
+
+## Requirements
+
+- macOS or Linux with `clang++` (C++17) and Node.js 20 or later. No packages to install.
+- About 8 hours for a full run on a 12-core machine (M4 Pro). Memory use stays under 1 GB.
+
+## Full run
+
+```sh
+cd tools/train
+caffeinate -i -s node overnight.js            # macOS: keep the machine awake; elsewhere just `node overnight.js`
+```
+
+Pass `--hours H` to change the time budget, or `--quick` for a ~12 minute dry run with tiny budgets.
+The run writes the new data into `index.html` (it does not commit) and leaves a report in
+`out/run/REPORT.md`, with a log of every stage in `out/run/log.txt`.
+
+Stages:
+
+1. Build the solver and run the tests in `test/`. Nothing is embedded if a test fails.
+2. Build 2- and 3-player equity tables for the 169 starting-hand classes (`pfcfr eqgen`).
+3. Measure equity realization from self-play (`calibrate.js`): how much of its all-in equity each player
+   wins after the flop, by number of players, position and preflop aggression.
+4. Solve the preflop for 2-8 players with external-sampling MCCFR (`pfcfr solve`). Seeing the flop is valued
+   as pot × equity × realization. Heads-up, the solver also reports exact exploitability.
+5. Tune `STRONG_PARAMS` with CMA-ES (`tune.js`). Candidates play duplicate deals against a league: the
+   Standard CPU, the pre-training Strong CPU, the new preflop with default parameters, and recent best candidates.
+6. Pass 2: measure realization again with the tuned parameters, solve again, and keep whichever preflop
+   evaluates better.
+7. Evaluate the result on fresh seeds against the pre-training Strong CPU and the Standard CPU (`eval.js`).
+
+## Single steps
+
+```sh
+clang++ -std=c++17 -O3 -mcpu=native -pthread cfr/pfcfr.cpp -o cfr/bin/pfcfr
+cfr/bin/pfcfr eqgen cache 100000 10000
+node calibrate.js out/R.json --seconds 600
+cfr/bin/pfcfr solve cache 6 1200 out/pf/pf_n6.json --realization out/R.json
+node embed.js --pf out/pf                      # or --clear-pf to go back to the heuristic preflop
+node tune.js out/tune --seconds 14400          # --resume continues from out/tune/tune_state.json
+node embed.js --params out/tune/params.json
+node eval.js out/eval.json --params out/tune/params.json
+node --test test/*.test.js
+```
+
+## Keeping the solver and the app in sync
+
+The abstract preflop tree is defined twice: `options()`/`apply()` in `cfr/pfcfr.cpp` and `pfOptions()`/`act()`
+in `index.html`. `test/cfr.test.js` walks both trees for every table size and fails if keys, actions or raise
+sizes differ. Change both together. The same test checks that both hand evaluators agree.
+
+`test/engine.test.js` replays hands from the pre-training build (commit `3c77a0d`) with the same random
+numbers, so the "pre-training Strong CPU" used as an opponent is exactly that build's behavior.
+
+## Limits
+
+- More than 2 players: CFR has no convergence guarantee. The strategies are a practical approximation,
+  as in Pluribus.
+- Postflop play is valued with a realization factor, not solved. The preflop strategies are only as good
+  as that approximation.
+- The win rates in the report are against bots. They do not prove strength against people.

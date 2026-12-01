@@ -1,1 +1,5 @@
 .DS_Store
+.tmp/
+tools/train/out/
+tools/train/cache/
+tools/train/cfr/bin/

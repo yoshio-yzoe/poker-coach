@@ -66,7 +66,9 @@ const BOT_DELAY=500,BOT_DELAY_FAST=150; // ms between bot actions (fast once you
 const MC_N=400; // Monte Carlo samples per bot decision
 // Strong CPU: share of hands opened when folded to it, indexed by the number of players still to act behind
 // (1 = SB vs BB, 2 = BTN, ...). Roughly follows common 100bb cash-game opening charts; heads-up button is separate.
-const OPEN_PCT=[0,0.42,0.45,0.28,0.22,0.18,0.15,0.13],OPEN_PCT_HU=0.8;
+const OPEN_PCT=[0,0.42,0.45,0.28,0.22,0.18,0.15,0.13],OPEN_PCT_HU=0.9;
+// Strong CPU assumes opponents' bets hold this share of the theoretical bluff ratio (most players under-bluff).
+const BLUFF_READ=0.6;
 
 const I18N={
 ja:{
@@ -107,7 +109,7 @@ botDesc:{std:`- 各Botは、他のプレイヤーのアクションからレン�
 strong:`- 各Botは「強い（GTO寄り）」設定で、GTOの考え方を取り入れた近似ロジックで判断します。実際のソルバー解ではありません。
 - プリフロップは、ランダムなハンドに対するエクイティ（1人相手と3人相手）から作ったハンド順位を使い、後ろに残っている人数に応じたオープンレンジ（早いポジションほどタイト）でプレイします。3ベットやコールは、相手の推定レンジに対するエクイティを、ポジションと人数に応じたエクイティ実現率で割り引いて判断します。
 - フロップでプリフロップのアグレッサーは小さくレンジでCベットし、ターン以降は大きめのサイズでバリューとブラフをポラライズします。リバーのブラフはベットサイズから決まる比率（ポットの3/4なら約30%）を目安にし、マルチウェイではブラフを大きく減らします。
-- 相手のレンジは、ベットサイズに応じてブラフも含むと仮定して読みます。`},
+- 相手のレンジは、ベットにブラフも含まれると仮定して読みます。ただし多くのプレイヤーはブラフが少ないため、ベットサイズから決まる理論上の比率の6割程度と見積もります。`},
 sys:(np,lvl,T)=>`あなたはノーリミットホールデム（キャッシュゲーム、${np===2?'ヘッズアップ':np+'人テーブル'}、100bb、ブラインド0.5/1bb）のコーチです。生徒がルールベースのBotと対戦したハンドをレビューします。
 
 Botについて:
@@ -163,7 +165,7 @@ botDesc:{std:`- Each bot estimates the other players' ranges from their actions 
 strong:`- The bots run on the "Strong (GTO-inspired)" setting: an approximation that borrows GTO principles. It is not solver output.
 - Preflop it ranks hands by equity against random hands (one and three opponents) and opens a range that depends on how many players are left to act (tighter from early position). It 3-bets or calls by comparing its equity against the estimated range, discounted by a realization factor for position and the number of players.
 - On the flop the preflop aggressor c-bets its range small; from the turn on it uses bigger, polarized sizes. River bluffs aim at the ratio implied by the bet size (about 30% for a 3/4-pot bet), and it bluffs much less multiway.
-- It reads opponents' ranges assuming bets include bluffs in proportion to the bet size.`},
+- It reads opponents' ranges assuming their bets include bluffs, but only about 60% of the theoretical ratio for the bet size, since most players under-bluff.`},
 sys:(np,lvl,T)=>`You are a coach for no-limit hold'em (cash game, ${np===2?'heads-up':np+'-handed'}, 100bb deep, blinds 0.5/1bb). You review hands a student played against rule-based bots.
 
 About the bots:
@@ -284,8 +286,8 @@ for(let k=0;k<1326;k++)p.W[k]*=f(PC[k]);return;}
 const {al,vals,so}=boardVals(),pot=totalPot();
 const lb=v=>{let lo=0,hi=so.length;while(lo<hi){const m=(lo+hi)>>1;if(so[m]<v)lo=m+1;else hi=m;}return lo;};
 const ub=v=>{let lo=0,hi=so.length;while(lo<hi){const m=(lo+hi)>>1;if(so[m]<=v)lo=m+1;else hi=m;}return lo;};
-// Strong reads keep bluffs in a betting range in proportion to the bet size: bluffs = s/(1+2s) of bets for a bet of s x pot.
-const sz=t==='r'&&pot>0?Math.max(0,to-p.bet-toCall)/(pot+toCall):0,blf=strong?Math.min(0.4,sz/(1+2*sz)):0.3;
+// Strong reads keep bluffs in a betting range in proportion to the bet size (theory: s/(1+2s) of bets for a bet of s x pot), scaled by BLUFF_READ.
+const sz=t==='r'&&pot>0?Math.max(0,to-p.bet-toCall)/(pot+toCall):0,blf=strong?BLUFF_READ*Math.min(0.4,sz/(1+2*sz)):0.3;
 al.forEach((k,x)=>{const v=vals[x];const s=(lb(v)+ub(v))/2/so.length;const dr=hasDraw(CB[k],S.board);let m;
 if(t==='k')m=s>0.85?0.5:1;else if(t==='c')m=s>0.92?0.5:s>0.35?1:dr?0.9:0.15;else if(S.cur===0)m=s>0.65?1:dr?0.8:blf;else m=s>0.85?1:dr?0.5:strong?blf/2:0.1;p.W[k]*=m;});}
 

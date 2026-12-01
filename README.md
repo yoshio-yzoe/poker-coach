@@ -21,7 +21,7 @@
 
 ### 遊び方
 
-1. `index.html` をブラウザで開きます（または GitHub Pages の URL にアクセスします）。
+1. https://yoshio-yzoe.github.io/poker-coach/ にアクセスします（または `index.html` をブラウザで開きます）。
 2. Botとハンドをプレイします（スタックは各100bb）。
 3. ハンドが終わったら「このハンドをレビュー」を押します。複数ハンドをまとめて見たいときは「セッションを振り返る」を押します。
 4. 「AI用にコピー」でAIチャットに貼り付けるか、「Claudeでレビュー」を使います。
@@ -42,12 +42,6 @@
 - エクイティはモンテカルロ法で計算します。
 
 人間らしい判断はしますが、偏りもあります（後半のストリートの大きなベットはバリュー寄り、など）。その偏りを見つけて突くのも練習の一部です。
-
-### GitHub Pages で公開する
-
-1. このリポジトリを GitHub に push します。
-2. Settings → Pages を開き、Source を「Deploy from a branch」、Branch を `main` と `/ (root)` にします。
-3. 数分後に `https://<ユーザー名>.github.io/<リポジトリ名>/` で遊べるようになります。
 
 ### ライセンス
 
@@ -72,7 +66,7 @@ A browser-based practice app for heads-up no-limit hold'em. Play against a bot, 
 
 ### How to play
 
-1. Open `index.html` in a browser, or visit the GitHub Pages URL.
+1. Visit https://yoshio-yzoe.github.io/poker-coach/, or open `index.html` in a browser.
 2. Play hands against the bot (100bb stacks).
 3. When a hand ends, select "Review this hand". To look back over several hands, select "Review session".
 4. Use "Copy for AI" to paste into an AI chat, or "Review with Claude".
@@ -93,12 +87,6 @@ The bot is a simple rule-based opponent, not a GTO solver.
 - Equity is computed by Monte Carlo simulation.
 
 It plays in a human-like way but has tendencies (for example, its big late-street bets are value-heavy). Spotting and exploiting them is part of the practice.
-
-### Publish on GitHub Pages
-
-1. Push this repository to GitHub.
-2. Open Settings → Pages, set Source to "Deploy from a branch" and Branch to `main` and `/ (root)`.
-3. After a few minutes it's playable at `https://<username>.github.io/<repository>/`.
 
 ### License
 

@@ -36,9 +36,10 @@
 
 ### Botについて
 
-どちらのCPUも GTO ソルバーではなく、ルールベースのBotです。「強い」は、ポジション別のオープンレンジ、エクイティ実現率を考慮したコール判断、ベットサイズに応じたブラフ比率など、GTOの考え方を取り入れた近似です（オープンソースのソルバーは AGPL で、ヘッズアップのポストフロップ専用かつ計算が重いため組み込んでいません）。
+「標準」はルールベースのBotです。「強い」は、プリフロップに人数ごと（2〜8人）にCFRで解いたレンジ表を使い、フロップ以降は自己対戦で調整したルールベースの判断を使います。どちらも厳密なGTOではありません（オープンソースのソルバーは AGPL で、ヘッズアップのポストフロップ専用かつ計算が重いため組み込んでいません）。
 
-- 「標準」はプリフロップのハンド評価に Chen 式を使います。「強い」はランダムなハンドに対するエクイティから作ったハンド順位を使います。
+- 「標準」はプリフロップのハンド評価に Chen 式を使います。「強い」は解いたレンジ表に従って混合戦略でプレイします。表にない展開（解いた木にないアクションや、ほとんど起きないので収録していないライン）になったハンドでは、エクイティから作ったハンド順位とポジション別のオープンレンジに戻ります。
+- 「強い」のフロップ以降は、ベットが大きく、マルチウェイではブラフをしません。Bot同士の対戦で調整したため、コールの多い相手から大きく取る方向に偏っています。
 - あなたのレンジは、アクションごとに重み付けで絞り込みます。
 - エクイティはモンテカルロ法で計算します。
 
@@ -86,9 +87,10 @@ A browser-based practice app for no-limit hold'em. Play against bots at a 2- to 
 
 ### About the bot
 
-Neither CPU level is a GTO solver; both are rule-based. "Strong" approximates GTO ideas: positional opening ranges, calls discounted by equity realization, and bluff ratios tied to bet size. (Open-source solvers are AGPL-licensed, heads-up postflop only and too slow to embed here.)
+"Standard" is a rule-based bot. "Strong" plays preflop from range tables solved with CFR for each table size (2-8 players), and postflop with rule-based logic tuned by self-play. Neither is exact GTO. (Open-source solvers are AGPL-licensed, heads-up postflop only and too slow to embed here.)
 
-- "Standard" ranks preflop hands with the Chen formula; "Strong" uses a ranking built from equity against random hands.
+- "Standard" ranks preflop hands with the Chen formula. "Strong" plays mixed strategies from the solved tables. When a hand leaves the tables (an action the solved tree does not have, or a line too rare to be stored), it falls back to a ranking built from equity and positional opening ranges.
+- "Strong" bets big after the flop and does not bluff multiway. It was tuned in bot-vs-bot play, so it leans toward extracting value from opponents who call too much.
 - Your range is narrowed by reweighting hands after each of your actions.
 - Equity is computed by Monte Carlo simulation.
 

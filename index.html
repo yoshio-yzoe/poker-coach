@@ -123,27 +123,14 @@ botW:{top:q=>`上位${q}%のハンド`,border:()=>'境界のハンド',low:()=>'
 rfi:q=>`ポジション別オープンレンジ（上位${q}%まで）`,outRange:()=>'ポジションのレンジ外',eqReal:()=>'ポジションを考慮したエクイティ実現で十分',blocker:()=>'ブロッカーを持つハンドでブラフ',valueEq:()=>'エクイティが高くバリュー',rangeC:()=>'レンジ全体で小さくCベット',polar:a=>`ポラライズしたブラフ（目安の頻度 ${a}%）`,multi:()=>'マルチウェイなので慎重に',cfr:q=>`CFRの混合戦略（このアクションの頻度 ${q}%）`},
 botLog:(n,s,a,e,po,w)=>`${n} ${s}: ${a}（相手の推定レンジに対するエクイティ ${e}%${po!=null?`、必要 ${po}%`:''}${w?'、'+w:''}）`,
 reviewReq:'このハンドをレビューしてください。',sessReq:'ここまでのセッションを振り返ってください。',sessHdr:(n,net)=>`${n}ハンド、通算 ${net}`,
-botDesc:{std:`- 各Botは、他のプレイヤーのアクションからレンジを推測し、残っている相手全員の推定レンジに対するエクイティとポットオッズで判断する簡易Botです。GTOソルバーではありません。
-- プリフロップはChen式によるハンド順位でプレイします（スーテッドコネクターをやや高く、弱いオフスートをやや低く評価する癖があります）。ポジションはあまり考慮しません。
-- 後半のストリートの大きなベットはバリュー寄りで、リバーのブラフは少なめです。チェックが続いたあとの小さなベットや、大きなベットが続く場面では、中くらいの手を降りやすい傾向があります。`,
-strong:`- 各Botは「強い（GTO寄り）」設定で判断します。プリフロップは解いた戦略、フロップ以降は自己対戦で調整した近似ロジックです。厳密なGTOではありません。
-- プリフロップは、人数ごと（2〜8人）にCFRで解いたレンジ表に従い、混合戦略でプレイします（オープンは2.5bb。3人以上のテーブルのSBは3bb）。フロップ以降の価値はエクイティと実現率で近似しているため、ソルバー解そのものではありません。レイズのサイズは近い抽象アクションに読み替えます。表にない展開（解いた木にないアクションや、ほとんど起きないので収録していないライン）になったハンドでは、エクイティから作ったハンド順位とポジション別のオープンレンジによる判断に戻ります。
-- フロップ以降のベットは大きめです（フロップのバリューベットはポットの7割、ターンはポット、リバーはポットの1.2倍）。ヘッズアップのフロップでは、プリフロップのアグレッサーがほぼレンジ全体で小さく（ポットの約1/3）Cベットします。ヘッズアップのリバーではブラフが多めですが、マルチウェイではブラフもセミブラフもしません。
-- 相手のレンジは、ベットにブラフも含まれると仮定して読みます。ただし多くのプレイヤーはブラフが少ないため、ベットサイズから決まる理論上の比率の6割程度と見積もります。
-- これらの設定はBot同士の対戦で調整したため、コールの多い相手から大きく取る方向に偏っています。`},
-sys:(np,lvl,T)=>`あなたはノーリミットホールデム（キャッシュゲーム、${np===2?'ヘッズアップ':np+'人テーブル'}、100bb、ブラインド0.5/1bb）のコーチです。生徒がルールベースのBotと対戦したハンドをレビューします。
-
-Botについて:
-${T.botDesc[lvl]}
-
-レビューの方針:
+sys:np=>`レビューの方針:
 - 最初に一言で総評（良い／許容範囲／改善点あり）を述べる。
-- ストリートごとに、まず生徒の手の状態（完成役、ドロー、バックドア、ブロッカー）を正確に確認してから、アクションとサイズを評価する。ストレートの成立に必要な枚数やアウツは数え間違えないよう慎重に確認する。
+- ストリートごとに、まず私（ハンド記録の「あなた」）の手の状態（完成役、ドロー、バックドア、ブロッカー）を正確に確認してから、アクションとサイズを評価する。ストレートの成立に必要な枚数やアウツは数え間違えないよう慎重に確認する。
 - ポットオッズや必要エクイティは具体的な数字で示す。${np>2?`
 - ポジション、後ろに残っている人数、複数の相手のレンジ（マルチウェイ）を考慮する。`:''}
 - 結果ではなく判断の質で評価する。
-- Botの判断ログとBotのハンドを使って、Botが生徒をどう読んでいたか、その読みが正しかったかを説明する。
-- 「人間相手・GTO的に良いこと」と「このBotに対するエクスプロイト」は分けて述べる。
+- GTOと、人間相手に通用する考え方で評価する。Bot自体の攻略法は述べない。
+- 相手のハンドと判断ログは、相手のレンジや、私のアクションがどう見えていたかを考える材料にする。
 - ソルバーの頻度など不確かなことは断定しない。
 - 専門用語は初出時に短く説明する。
 - 簡潔に。見出しと箇条書きを使ってよい。日本語で回答する。`
@@ -180,27 +167,14 @@ botW:{top:q=>`top ${q}% hand`,border:()=>'borderline hand',low:()=>'weak hand',s
 rfi:q=>`positional opening range (top ${q}%)`,outRange:()=>'outside the positional range',eqReal:()=>'enough equity after position-adjusted realization',blocker:()=>'bluff with blockers',valueEq:()=>'high equity, value',rangeC:()=>'small range c-bet',polar:a=>`polarized bluff (target freq. ${a}%)`,multi:()=>'careful in a multiway pot',cfr:q=>`CFR mixed strategy (this action ${q}%)`},
 botLog:(n,s,a,e,po,w)=>`${n} ${s}: ${a} (est. equity vs opponents' ranges ${e}%${po!=null?`, needed ${po}%`:''}${w?', '+w:''})`,
 reviewReq:'Please review this hand.',sessReq:'Please review my session so far.',sessHdr:(n,net)=>`${n} hands, net ${net}`,
-botDesc:{std:`- Each bot estimates the other players' ranges from their actions and decides by comparing its equity against the remaining opponents' ranges with the pot odds. It is not a GTO solver.
-- Preflop it plays by Chen-formula hand ranking (it slightly overrates suited connectors and underrates weak offsuit hands) and pays little attention to position.
-- Its big bets on later streets are value-heavy and it rarely bluffs the river. It tends to fold medium-strength hands to small bets after checks and to repeated big bets.`,
-strong:`- The bots run on the "Strong (GTO-inspired)" setting: solved preflop strategies, then postflop logic tuned by self-play. It is not exact GTO.
-- Preflop it follows range tables solved with CFR for each table size (2-8 players) and plays mixed strategies (opens to 2.5bb, or 3bb from the SB at tables of three or more). Play after the flop is valued with equity and a realization factor, so these are not full solver solutions. Raise sizes are mapped to the nearest abstract action. When a hand leaves the tables (an action the solved tree does not have, or a line too rare to be stored), it falls back to a ranking built from equity and positional opening ranges.
-- Postflop it bets big: about 70% pot for flop value bets, pot on the turn and 1.2x pot on the river. Heads-up, the preflop aggressor c-bets almost its whole range small on the flop (about 1/3 pot). It bluffs the river fairly often heads-up, but never bluffs or semi-bluffs multiway.
-- It reads opponents' ranges assuming their bets include bluffs, but only about 60% of the theoretical ratio for the bet size, since most players under-bluff.
-- These settings were tuned in bot-vs-bot play, so they lean toward extracting value from opponents who call too much.`},
-sys:(np,lvl,T)=>`You are a coach for no-limit hold'em (cash game, ${np===2?'heads-up':np+'-handed'}, 100bb deep, blinds 0.5/1bb). You review hands a student played against rule-based bots.
-
-About the bots:
-${T.botDesc[lvl]}
-
-How to review:
+sys:np=>`How to review:
 - Open with a one-line verdict (good / acceptable / room to improve).
-- For each street, first state the student's hand accurately (made hand, draws, backdoors, blockers), then judge the action and sizing. Count outs and the cards a straight needs carefully.
+- For each street, first state my hand ("You" in the hand record) accurately (made hand, draws, backdoors, blockers), then judge the action and sizing. Count outs and the cards a straight needs carefully.
 - Give pot odds and required equity as concrete numbers.${np>2?`
 - Account for position, the number of players left to act, and multiple opponents' ranges (multiway).`:''}
 - Judge decisions, not results.
-- Use the bots' decision log and their hands to explain how the bots read the student and whether those reads were right.
-- Keep "good against humans / in GTO terms" separate from "exploits against these bots".
+- Judge by GTO and by what works against human players. Don't give advice on exploiting the bots themselves.
+- Use the opponents' hands and decision log as material for their ranges and for how my actions came across.
 - Don't state uncertain things such as solver frequencies as fact.
 - Briefly explain jargon the first time it appears.
 - Be concise. Headings and bullet points are fine. Answer in English.`
@@ -496,7 +470,7 @@ function botLogText(){const T=L();return S.bl.map(x=>T.botLog(nm(x.i),stName(x.s
 function botHands(){const T=L();let s='';for(let j=1;j<S.np;j++)s+=T.botHand(nm(j),cs(S.p[j].cards),S.sd&&!S.p[j].folded)+'\n';return s;}
 function handMsg(){const T=L();return T.reviewReq+'\n\n'+histText()+botHands()+T.botLogTitle+'\n'+botLogText()+'\n'+T.sessionLine(G.log.length,sg(G.net));}
 function sessMsg(){const T=L();return T.sessReq+'\n\n'+T.sessHdr(G.log.length,sg(G.net))+'\n'+G.log.map(x=>'#'+x.n+' '+(x.np?x.np+'max ':'')+x.pos+' '+x.c+' '+sg(x.d)).join('\n');}
-function sysText(){const T=L();return T.sys(S.np,S.lvl,T);}
+function sysText(){return L().sys(S.np);}
 
 // ---------- Claude API ----------
 async function callClaude(messages){

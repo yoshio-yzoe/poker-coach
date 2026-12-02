@@ -43,7 +43,7 @@
 - あなたのレンジは、アクションごとに重み付けで絞り込みます。
 - エクイティはモンテカルロ法で計算します。
 
-人間らしい判断はしますが、偏りもあります（後半のストリートの大きなベットはバリュー寄り、など）。その偏りを見つけて突くのも練習の一部です。
+人間らしい判断はしますが、偏りもあります（後半のストリートの大きなベットはバリュー寄り、など）。AIレビューはBotの攻略法ではなく、GTOや人間相手に通用する考え方であなたのプレイを評価します。
 
 ### 「強い」CPUの再学習（開発者向け）
 
@@ -94,7 +94,7 @@ A browser-based practice app for no-limit hold'em. Play against bots at a 2- to 
 - Your range is narrowed by reweighting hands after each of your actions.
 - Equity is computed by Monte Carlo simulation.
 
-It plays in a human-like way but has tendencies (for example, its big late-street bets are value-heavy). Spotting and exploiting them is part of the practice.
+It plays in a human-like way but has tendencies (for example, its big late-street bets are value-heavy). AI reviews don't teach you to exploit the bots; they judge your play by GTO and by what works against human players.
 
 ### Retraining the Strong CPU (for developers)
 

@@ -67,6 +67,7 @@ const MIN_P=2,MAX_P=8,LEVELS=['std','strong'];
 const STACK_MODES=['keep','reset'],DEF_START_BB=100,START_BB_MIN=10,START_BB_MAX=500,ST=DEF_START_BB*BB;
 // The preflop tables were solved at 100bb; they are used only while the effective stack is within this range (bb).
 const PF_DEPTH_BB=[70,150];
+const SESS_DETAIL_MAX=100; // most recent hands kept in full (board and actions) for the session review prompt
 const KEY_STATE='hupc_state_v2',KEY_STATE_OLD='hupc_state_v1',KEY_SET='hupc_settings_v1',DEFAULT_MODEL='claude-sonnet-5-5';
 const BOT_DELAY=500,BOT_DELAY_FAST=150; // ms between bot actions (fast once you have folded)
 const MC_N=400; // Monte Carlo samples per bot decision
@@ -128,7 +129,7 @@ botA:{open:'オープン',limp:'リンプ',fold:'フォールド',iso:'アイソ
 botW:{top:q=>`上位${q}%のハンド`,border:()=>'境界のハンド',low:()=>'下位のハンド',strong:()=>'強いハンド',valuePF:()=>'バリュー',bluff:()=>'ブラフ',defend:()=>'ディフェンスレンジ',defEq:()=>'エクイティが十分',defOut:()=>'ディフェンス外',bigEq:()=>'大きなベットなのでエクイティで判断',topmost:()=>'最上位',slow:()=>'スロープレイ',thin:()=>'薄いバリューとプロテクション',potctl:()=>'ポットコントロール',semi:()=>'ドローでセミブラフ',rivBluff:()=>'リバーのブラフ',implied:()=>'ドローのインプライドオッズ',pure:()=>'純粋なブラフ',
 rfi:q=>`ポジション別オープンレンジ（上位${q}%まで）`,outRange:()=>'ポジションのレンジ外',eqReal:()=>'ポジションを考慮したエクイティ実現で十分',blocker:()=>'ブロッカーを持つハンドでブラフ',valueEq:()=>'エクイティが高くバリュー',rangeC:()=>'レンジ全体で小さくCベット',polar:a=>`ポラライズしたブラフ（目安の頻度 ${a}%）`,multi:()=>'マルチウェイなので慎重に',cfr:q=>`CFRの混合戦略（このアクションの頻度 ${q}%）`},
 botLog:(n,s,a,e,po,w)=>`${n} ${s}: ${a}（相手の推定レンジに対するエクイティ ${e}%${po!=null?`、必要 ${po}%`:''}${w?'、'+w:''}）`,
-reviewReq:'このハンドをレビューしてください。',sessReq:'ここまでのセッションを振り返ってください。',sessHdr:(n,net)=>`${n}ハンド、通算 ${net}`,
+reviewReq:'このハンドをレビューしてください。',sessReq:'ここまでのセッションを振り返ってください。',sessHdr:(n,net)=>`${n}ハンド、通算 ${net}`,sessDetail:k=>`直近${k}ハンドの詳細:`,
 sys:np=>`レビューの方針:
 - 最初に一言で総評（良い／許容範囲／改善点あり）を述べる。
 - ストリートごとに、まず私（ハンド記録の「あなた」）の手の状態（完成役、ドロー、バックドア、ブロッカー）を正確に確認してから、アクションとサイズを評価する。ストレートの成立に必要な枚数やアウツは数え間違えないよう慎重に確認する。
@@ -172,7 +173,7 @@ botA:{open:'Open',limp:'Limp',fold:'Fold',iso:'Iso-raise',check:'Check',threebet
 botW:{top:q=>`top ${q}% hand`,border:()=>'borderline hand',low:()=>'weak hand',strong:()=>'strong hand',valuePF:()=>'value',bluff:()=>'bluff',defend:()=>'defending range',defEq:()=>'enough equity',defOut:()=>'outside defending range',bigEq:()=>'big bet, decided by equity',topmost:()=>'premium',slow:()=>'slow play',thin:()=>'thin value and protection',potctl:()=>'pot control',semi:()=>'semi-bluff with a draw',rivBluff:()=>'river bluff',implied:()=>'implied odds with a draw',pure:()=>'pure bluff',
 rfi:q=>`positional opening range (top ${q}%)`,outRange:()=>'outside the positional range',eqReal:()=>'enough equity after position-adjusted realization',blocker:()=>'bluff with blockers',valueEq:()=>'high equity, value',rangeC:()=>'small range c-bet',polar:a=>`polarized bluff (target freq. ${a}%)`,multi:()=>'careful in a multiway pot',cfr:q=>`CFR mixed strategy (this action ${q}%)`},
 botLog:(n,s,a,e,po,w)=>`${n} ${s}: ${a} (est. equity vs opponents' ranges ${e}%${po!=null?`, needed ${po}%`:''}${w?', '+w:''})`,
-reviewReq:'Please review this hand.',sessReq:'Please review my session so far.',sessHdr:(n,net)=>`${n} hands, net ${net}`,
+reviewReq:'Please review this hand.',sessReq:'Please review my session so far.',sessHdr:(n,net)=>`${n} hands, net ${net}`,sessDetail:k=>`Details of the last ${k} hands:`,
 sys:np=>`How to review:
 - Open with a one-line verdict (good / acceptable / room to improve).
 - For each street, first state my hand ("You" in the hand record) accurately (made hand, draws, backdoors, blockers), then judge the action and sizing. Count outs and the cards a straight needs carefully.
@@ -391,7 +392,7 @@ function award(pots,sd){const won=new Array(S.np).fill(0);
 pots.forEach(pt=>{const k=pt.w.length,sh=Math.floor(pt.amt/k);let rem=pt.amt-sh*k;pt.w.forEach(j=>won[j]+=sh);
 for(let s=1;rem>0&&s<=S.np;s++){const j=(S.btn+s)%S.np;if(pt.w.includes(j)){won[j]++;rem--;}}});
 S.p.forEach((p,j)=>p.stack+=won[j]);S.pot=pots.reduce((a,p)=>a+p.amt,0);S.pots=pots;S.sd=sd;S.delta=S.p[0].stack-(S.p[0].st0??ST);G.stacks=S.p.map(p=>p.stack);
-G.net+=S.delta;G.log.push({n:S.n,d:S.delta,c:cs(S.p[0].cards),pos:posName(0),np:S.np});
+G.net+=S.delta;G.log.push({n:S.n,d:S.delta,c:cs(S.p[0].cards),pos:posName(0),np:S.np,h:handSnap()});const old=G.log[G.log.length-1-SESS_DETAIL_MAX];if(old)delete old.h;
 S.over=true;clearTimeout(botTimer);renderTable();renderReview();}
 
 // ---------- the bots ----------
@@ -482,7 +483,11 @@ if(S.over)s+=T.resultLine(resText(),sg(S.delta))+'\n';return s;}
 function botLogText(){const T=L();return S.bl.map(x=>T.botLog(nm(x.i),stName(x.s),T.botA[x.a],x.e,x.po,x.w?T.botW[x.w](x.arg):'')).join('\n')||'—';}
 function botHands(){const T=L();let s='';for(let j=1;j<S.np;j++)s+=T.botHand(nm(j),cs(S.p[j].cards),S.sd&&!S.p[j].folded)+'\n';return s;}
 function handMsg(){const T=L();return T.reviewReq+'\n\n'+histText()+botHands()+T.botLogTitle+'\n'+botLogText()+'\n'+T.sessionLine(G.log.length,sg(G.net));}
-function sessMsg(){const T=L();return T.sessReq+'\n\n'+T.sessHdr(G.log.length,sg(G.net))+'\n'+G.log.map(x=>'#'+x.n+' '+(x.np?x.np+'max ':'')+x.pos+' '+x.c+' '+sg(x.d)).join('\n');}
+function sessMsg(){const T=L(),det=G.log.filter(x=>x.h);let s=T.sessReq+'\n\n'+T.sessHdr(G.log.length,sg(G.net))+'\n'+G.log.map(x=>'#'+x.n+' '+(x.np?x.np+'max ':'')+x.pos+' '+x.c+' '+sg(x.d)).join('\n');
+if(det.length)s+='\n\n'+T.sessDetail(det.length)+'\n\n'+det.map(x=>withState(x.h,()=>histText()+botHands())).join('\n');return s;}
+// What the hand history needs from a finished hand, kept in the session log.
+function handSnap(){return {n:S.n,np:S.np,btn:S.btn,st:S.st,pot:S.pot,pots:S.pots,sd:S.sd,vals:S.vals,delta:S.delta,over:true,p:S.p.map(p=>({cards:p.cards,st0:p.st0,folded:p.folded}))};}
+function withState(st,fn){const keep=S;S=st;try{return fn();}finally{S=keep;}}
 function sysText(){return L().sys(S.np);}
 
 // ---------- Claude API ----------

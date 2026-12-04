@@ -13,7 +13,7 @@
 - **1ファイルで完結:** `index.html` だけで動きます。ビルドも外部ライブラリも不要です。
 - **レンジを読むBot:** あなたのアクションからあなたのレンジを推測し、そのレンジに対するエクイティとポットオッズで判断します。Cベット、セミブラフ、3ベット、スロープレイも使います。
 - **Botの判断ログ:** Botが各場面であなたをどう読み、なぜその行動をしたかを記録します。レビューでは、ショーダウンがなかったハンドでもBotの手札を公開します。
-- **ハンドごとのレビューとセッションの振り返り**（どちらも次の2通りで使えます）
+- **ハンドごとのレビューとセッションの振り返り**（どちらも次の2通りで使えます）。セッションの振り返りには、全ハンドの収支一覧に加えて、直近100ハンドの詳しい履歴（スタック、ボード、各ストリートのアクション、結果、Botのハンド）が入ります。
   - **AI用にコピー:** レビュー用のプロンプトとハンド履歴をコピーして、お好きなAIチャットに貼り付けます。APIキーは不要です。
   - **Claudeでレビュー:** Anthropic APIキーを入れると、アプリ内でレビューが返ってきて、そのまま質問を続けられます。
 - **人数とCPUの強さを選べる:** 2人（ヘッズアップ）〜8人。CPUは「標準」と「強い（GTO寄り）」から選べます（次のハンドから反映）。
@@ -65,7 +65,7 @@ A browser-based practice app for no-limit hold'em. Play against bots at a 2- to 
 - **Single file:** Everything runs from `index.html`. No build step or dependencies.
 - **Range-reading bot:** It estimates your range from your actions and decides by comparing its equity against that range with the pot odds. It c-bets, semi-bluffs, 3-bets and slow-plays.
 - **Bot decision log:** Records how the bot read you at each decision and why it acted. Reviews reveal the bot's hand even when there was no showdown.
-- **Hand reviews and session reviews** (both available in two ways)
+- **Hand reviews and session reviews** (both available in two ways). A session review includes the result of every hand plus full histories of the last 100 hands (stacks, board, actions on each street, result and the bots' hands).
   - **Copy for AI:** Copies a review prompt and the hand history so you can paste them into any AI chat. No API key needed.
   - **Review with Claude:** Add an Anthropic API key to get reviews in the app and ask follow-up questions.
 - **Choose the table size and CPU strength:** 2 (heads-up) to 8 players, and "Standard" or "Strong (GTO-inspired)" bots (applies from the next hand).

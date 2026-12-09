@@ -50,7 +50,7 @@ function load({ html, mathRandom } = {}) {
   // Rendering and persistence only cost time here.
   run('renderTable=function(){};renderReview=function(){};renderStats=function(){};renderTset=function(){};saveState=function(){};');
   // Every hand starts at 100bb, as the training and the old builds assume.
-  run(`SET.stackMode='reset';SET.startBB=${ST}/BB;`);
+  run(`SET.game='cash';SET.stackMode='reset';SET.startBB=${ST}/BB;`);
   return { ctx, run };
 }
 

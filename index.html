@@ -60,11 +60,18 @@ footer{font-size:12px;color:var(--fg3);margin:24px 0}
 </main>
 <script>
 'use strict';
-const SB=1,BB=2,R='23456789TJQKA',SU=['♠','♥','♦','♣'];
+const CASH_SB=1,CASH_BB=2; // cash-game blinds in chips (1 chip = 0.5bb)
+// Blinds of the current hand. Cash games keep the constants above; tournaments raise them level by level.
+let SB=CASH_SB,BB=CASH_BB;
+const R='23456789TJQKA',SU=['♠','♥','♦','♣'];
 const MIN_P=2,MAX_P=8,LEVELS=['std','strong'];
 // Stacks: 'keep' carries each seat's stack to the next hand (a seat that can no longer post the big blind rebuys
 // to the starting stack); 'reset' starts every hand at the starting stack. Starting stack is set in bb.
-const STACK_MODES=['keep','reset'],DEF_START_BB=100,START_BB_MIN=10,START_BB_MAX=500,ST=DEF_START_BB*BB;
+const STACK_MODES=['keep','reset'],DEF_START_BB=100,START_BB_MIN=10,START_BB_MAX=500,ST=DEF_START_BB*CASH_BB;
+// Tournaments: big blind per level in chips (small blind = half). Everyone starts with startBB big blinds of
+// level 1, there are no rebuys, and the level goes up every `orbits` orbits (one orbit = one hand per player left).
+const GAMES=['cash','tour'],TOUR_BB=[20,30,40,60,80,100,120,160,200,240,300,400,500,600,800,1000,1200,1600,2000,2400,3000,4000,5000,6000,8000,10000],
+TOUR_BB_GROWTH=1.25,TOUR_ORBITS=[1,2,3,4],DEF_TOUR_ORBITS=2;
 // The preflop tables were solved at 100bb; they are used only while the effective stack is within this range (bb).
 const PF_DEPTH_BB=[70,150];
 const SESS_DETAIL_MAX=100; // most recent hands kept in full (board and actions) for the session review prompt
@@ -105,7 +112,7 @@ verbs:{f:'フォールド',k:'チェック',c:'コール',b:'ベット',r:'レ�
 allin:'（オールイン）',potP:x=>`（ポット ${x}）`,win:n=>`${n}の勝ち`,split:n=>`${n}でスプリット`,and:'と',sep:'、',
 potName:k=>k===0?'メインポット':`サイドポット${k}`,potWin:(p,a,w)=>`${p} ${a}: ${w}`,
 hands:['ハイカード','ワンペア','ツーペア','スリーカード','ストレート','フラッシュ','フルハウス','フォーカード','ストレートフラッシュ'],
-handHdr:(n,np)=>`ハンド #${n}（${np===2?'HU':np+'人'} NLHE）`,youLine:(p,st,c)=>`あなた: ${p} ${st} ${c}`,botLine:(n,p,st)=>`${n}: ${p} ${st}`,
+handHdr:(n,np,x)=>`ハンド #${n}（${np===2?'HU':np+'人'} NLHE${x||''}）`,youLine:(p,st,c)=>`あなた: ${p} ${st} ${c}`,botLine:(n,p,st)=>`${n}: ${p} ${st}`,
 resultLine:(r,d)=>`結果: ${r}、あなたの収支 ${d}`,sdPart:a=>` / ${a}`,
 botHand:(n,c,sd)=>`${n}のハンド: ${c}${sd?'':'（ショーダウンなし・参考）'}`,botLogTitle:'Botの判断ログ:',
 sessionLine:(n,net)=>`（セッション: ${n}ハンド、通算 ${net}）`,
@@ -115,7 +122,10 @@ thinking:n=>`${n}が考え中…`,youFolded:'あなたはフォールドしま�
 fold:'フォールド',check:'チェック',call:'コール',bet:'ベット',raiseTo:'レイズ to',pot:'ポット',allinBtn:'オールイン',
 folded:'フォールド',allinTag:'オールイン',
 revealed:'（参考公開）',noSave:'このブラウザでは保存できないため、再読み込みすると成績がリセットされます。',
-players:'人数',playersOpt:n=>n===2?'2人（ヘッズアップ）':n+'人',cpu:'CPU',lvl:{std:'標準',strong:'強い（GTO寄り）'},nextApply:'次のハンドから反映されます。',stack:'スタック',stackMode:{keep:'持ち越し',reset:'毎ハンドリセット'},startStack:'初期スタック',rebuy:n=>`${n} がリバイしました。`,
+players:'人数',playersOpt:n=>n===2?'2人（ヘッズアップ）':n+'人',cpu:'CPU',lvl:{std:'標準',strong:'強い（GTO寄り）'},nextApply:'次のハンドから反映されます。',stack:'スタック',stackMode:{keep:'持ち越し',reset:'毎ハンドリセット'},startStack:'初期スタック',rebuy:n=>`${n} がリバイしました。`,game:'ゲーム',gameOpt:{cash:'キャッシュ',tour:'トーナメント'},blindUp:'ブラインド',orbitsOpt:o=>`${o}周ごとに上昇`,
+nextTour:'次のトーナメントから反映されます。',tourHdr:(lv,sb,bb,k,n)=>`、トーナメント レベル${lv}（${sb}/${bb}）、残り${k}/${n}人`,
+tourStats:(id,lv,sb,bb,h,k,n)=>`トーナメント #${id} · レベル${lv}（${sb}/${bb}）· 次のレベルまで約${h}ハンド · 残り${k}/${n}人`,tourRes:r=>` · 成績: ${r}`,
+place:p=>`${p}位`,outLine:s=>`敗退: ${s}`,tourEnd:(p,n)=>p===1?`優勝しました！（${n}人中）`:`${p}位で敗退しました（${n}人中）。`,newTour:'新しいトーナメント',tourOver:id=>`トーナメント #${id} 終了`,bustTag:'敗退',
 reviewTitle:'ハンドのレビュー',sessionTitle:'セッションの振り返り',copy:'AI用にコピー',copied:'コピーしました。お好きなAIチャットに貼り付けてください。',
 copyFail:'コピーできませんでした。下の「プロンプトを表示」から手動でコピーしてください。',askClaude:'Claudeでレビュー',
 needKey:'Claudeで直接レビューするには、AI設定でAPIキーを入力してください。',loading:'Claudeが考え中…',
@@ -129,13 +139,14 @@ botA:{open:'オープン',limp:'リンプ',fold:'フォールド',iso:'アイソ
 botW:{top:q=>`上位${q}%のハンド`,border:()=>'境界のハンド',low:()=>'下位のハンド',strong:()=>'強いハンド',valuePF:()=>'バリュー',bluff:()=>'ブラフ',defend:()=>'ディフェンスレンジ',defEq:()=>'エクイティが十分',defOut:()=>'ディフェンス外',bigEq:()=>'大きなベットなのでエクイティで判断',topmost:()=>'最上位',slow:()=>'スロープレイ',thin:()=>'薄いバリューとプロテクション',potctl:()=>'ポットコントロール',semi:()=>'ドローでセミブラフ',rivBluff:()=>'リバーのブラフ',implied:()=>'ドローのインプライドオッズ',pure:()=>'純粋なブラフ',
 rfi:q=>`ポジション別オープンレンジ（上位${q}%まで）`,outRange:()=>'ポジションのレンジ外',eqReal:()=>'ポジションを考慮したエクイティ実現で十分',blocker:()=>'ブロッカーを持つハンドでブラフ',valueEq:()=>'エクイティが高くバリュー',rangeC:()=>'レンジ全体で小さくCベット',polar:a=>`ポラライズしたブラフ（目安の頻度 ${a}%）`,multi:()=>'マルチウェイなので慎重に',cfr:q=>`CFRの混合戦略（このアクションの頻度 ${q}%）`},
 botLog:(n,s,a,e,po,w)=>`${n} ${s}: ${a}（相手の推定レンジに対するエクイティ ${e}%${po!=null?`、必要 ${po}%`:''}${w?'、'+w:''}）`,
-reviewReq:'このハンドをレビューしてください。',sessReq:'ここまでのセッションを振り返ってください。',sessHdr:(n,net)=>`${n}ハンド、通算 ${net}`,sessDetail:k=>`直近${k}ハンドの詳細:`,
-sys:np=>`レビューの方針:
+reviewReq:'このハンドをレビューしてください。',sessReq:'ここまでのセッションを振り返ってください。',sessHdr:(n,net)=>`${n}ハンド、通算 ${net}`,sessDetail:k=>`直近${k}ハンドの詳細:`,tourTag:(id,lv)=>`T${id} Lv${lv} `,
+sys:(np,tour)=>`レビューの方針:
 - 最初に一言で総評（良い／許容範囲／改善点あり）を述べる。
 - ストリートごとに、まず私（ハンド記録の「あなた」）の手の状態（完成役、ドロー、バックドア、ブロッカー）を正確に確認してから、アクションとサイズを評価する。ストレートの成立に必要な枚数やアウツは数え間違えないよう慎重に確認する。
 - ポットオッズや必要エクイティは具体的な数字で示す。${np>2?`
 - ポジション、後ろに残っている人数、複数の相手のレンジ（マルチウェイ）を考慮する。`:''}
-- 結果ではなく判断の質で評価する。
+- 結果ではなく判断の質で評価する。${tour?`
+- トーナメントなので、有効スタック（bb）に応じた戦略（プッシュ/フォールドなど）と、生き残る価値（ICM）も考慮する。`:''}
 - GTOと、人間相手に通用する考え方で評価する。Bot自体の攻略法は述べない。
 - 相手のハンドと判断ログは、相手のレンジや、私のアクションがどう見えていたかを考える材料にする。
 - ソルバーの頻度など不確かなことは断定しない。
@@ -149,7 +160,7 @@ verbs:{f:'folds',k:'checks',c:'calls',b:'bets',r:'raises to'},actLine:(n,v,a)=>`
 allin:' (all-in)',potP:x=>` (pot ${x})`,win:n=>n==='You'?'You win':`${n} wins`,split:n=>`Split pot between ${n}`,and:' and ',sep:', ',
 potName:k=>k===0?'Main pot':`Side pot ${k}`,potWin:(p,a,w)=>`${p} ${a}: ${w}`,
 hands:['High card','One pair','Two pair','Three of a kind','Straight','Flush','Full house','Four of a kind','Straight flush'],
-handHdr:(n,np)=>`Hand #${n} (${np===2?'HU':np+'-handed'} NLHE)`,youLine:(p,st,c)=>`You: ${p} ${st} ${c}`,botLine:(n,p,st)=>`${n}: ${p} ${st}`,
+handHdr:(n,np,x)=>`Hand #${n} (${np===2?'HU':np+'-handed'} NLHE${x||''})`,youLine:(p,st,c)=>`You: ${p} ${st} ${c}`,botLine:(n,p,st)=>`${n}: ${p} ${st}`,
 resultLine:(r,d)=>`Result: ${r}, your net ${d}`,sdPart:a=>` / ${a}`,
 botHand:(n,c,sd)=>`${n}'s hand: ${c}${sd?'':' (no showdown, revealed for review)'}`,botLogTitle:"Bots' decision log:",
 sessionLine:(n,net)=>`(Session: ${n} hands, net ${net})`,
@@ -159,7 +170,10 @@ thinking:n=>`${n} is thinking…`,youFolded:'You folded. The others are playing 
 fold:'Fold',check:'Check',call:'Call',bet:'Bet',raiseTo:'Raise to',pot:'Pot',allinBtn:'All-in',
 folded:'folded',allinTag:'all-in',
 revealed:'(revealed)',noSave:"This browser can't save, so your results reset when you reload.",
-players:'Players',playersOpt:n=>n===2?'2 (heads-up)':String(n),cpu:'CPU',lvl:{std:'Standard',strong:'Strong (GTO-inspired)'},nextApply:'Applies from the next hand.',stack:'Stacks',stackMode:{keep:'Carry over',reset:'Reset each hand'},startStack:'Starting stack',rebuy:n=>`${n} rebought.`,
+players:'Players',playersOpt:n=>n===2?'2 (heads-up)':String(n),cpu:'CPU',lvl:{std:'Standard',strong:'Strong (GTO-inspired)'},nextApply:'Applies from the next hand.',stack:'Stacks',stackMode:{keep:'Carry over',reset:'Reset each hand'},startStack:'Starting stack',rebuy:n=>`${n} rebought.`,game:'Game',gameOpt:{cash:'Cash',tour:'Tournament'},blindUp:'Blinds',orbitsOpt:o=>`up every ${o} orbit${o>1?'s':''}`,
+nextTour:'Applies from the next tournament.',tourHdr:(lv,sb,bb,k,n)=>`, tournament level ${lv} (${sb}/${bb}), ${k}/${n} players left`,
+tourStats:(id,lv,sb,bb,h,k,n)=>`Tournament #${id} · Level ${lv} (${sb}/${bb}) · next level in ~${h} hands · ${k}/${n} left`,tourRes:r=>` · Results: ${r}`,
+place:p=>p+(['','st','nd','rd'][p]||'th'),outLine:s=>`Out: ${s}`,tourEnd:(p,n)=>p===1?`You won! (${n} players)`:`You finished ${p+(['','st','nd','rd'][p]||'th')} of ${n}.`,newTour:'New tournament',tourOver:id=>`Tournament #${id} finished`,bustTag:'out',
 reviewTitle:'Hand review',sessionTitle:'Session review',copy:'Copy for AI',copied:'Copied. Paste it into any AI chat.',
 copyFail:"Couldn't copy. Open \"Show prompt\" below and copy it manually.",askClaude:'Review with Claude',
 needKey:'To get reviews here, add your API key in AI settings.',loading:'Claude is thinking…',
@@ -173,13 +187,14 @@ botA:{open:'Open',limp:'Limp',fold:'Fold',iso:'Iso-raise',check:'Check',threebet
 botW:{top:q=>`top ${q}% hand`,border:()=>'borderline hand',low:()=>'weak hand',strong:()=>'strong hand',valuePF:()=>'value',bluff:()=>'bluff',defend:()=>'defending range',defEq:()=>'enough equity',defOut:()=>'outside defending range',bigEq:()=>'big bet, decided by equity',topmost:()=>'premium',slow:()=>'slow play',thin:()=>'thin value and protection',potctl:()=>'pot control',semi:()=>'semi-bluff with a draw',rivBluff:()=>'river bluff',implied:()=>'implied odds with a draw',pure:()=>'pure bluff',
 rfi:q=>`positional opening range (top ${q}%)`,outRange:()=>'outside the positional range',eqReal:()=>'enough equity after position-adjusted realization',blocker:()=>'bluff with blockers',valueEq:()=>'high equity, value',rangeC:()=>'small range c-bet',polar:a=>`polarized bluff (target freq. ${a}%)`,multi:()=>'careful in a multiway pot',cfr:q=>`CFR mixed strategy (this action ${q}%)`},
 botLog:(n,s,a,e,po,w)=>`${n} ${s}: ${a} (est. equity vs opponents' ranges ${e}%${po!=null?`, needed ${po}%`:''}${w?', '+w:''})`,
-reviewReq:'Please review this hand.',sessReq:'Please review my session so far.',sessHdr:(n,net)=>`${n} hands, net ${net}`,sessDetail:k=>`Details of the last ${k} hands:`,
-sys:np=>`How to review:
+reviewReq:'Please review this hand.',sessReq:'Please review my session so far.',sessHdr:(n,net)=>`${n} hands, net ${net}`,sessDetail:k=>`Details of the last ${k} hands:`,tourTag:(id,lv)=>`T${id} Lv${lv} `,
+sys:(np,tour)=>`How to review:
 - Open with a one-line verdict (good / acceptable / room to improve).
 - For each street, first state my hand ("You" in the hand record) accurately (made hand, draws, backdoors, blockers), then judge the action and sizing. Count outs and the cards a straight needs carefully.
 - Give pot odds and required equity as concrete numbers.${np>2?`
 - Account for position, the number of players left to act, and multiple opponents' ranges (multiway).`:''}
-- Judge decisions, not results.
+- Judge decisions, not results.${tour?`
+- This is a tournament: account for effective stack depth in big blinds (push/fold and so on) and the value of survival (ICM).`:''}
 - Judge by GTO and by what works against human players. Don't give advice on exploiting the bots themselves.
 - Use the opponents' hands and decision log as material for their ranges and for how my actions came across.
 - Don't state uncertain things such as solver frequencies as fact.
@@ -187,23 +202,27 @@ sys:np=>`How to review:
 - Be concise. Headings and bullet points are fine. Answer in English.`
 }};
 
-let SET={lang:(navigator.language||'').startsWith('ja')?'ja':'en',model:DEFAULT_MODEL,remember:true,key:'',np:2,lvl:'std',stackMode:STACK_MODES[0],startBB:DEF_START_BB};
-let S,G={hand:0,btn:0,net:0,log:[]},canSave=false,confirmReset=false,botTimer=null;
+let SET={lang:(navigator.language||'').startsWith('ja')?'ja':'en',model:DEFAULT_MODEL,remember:true,key:'',np:2,lvl:'std',stackMode:STACK_MODES[0],startBB:DEF_START_BB,game:GAMES[0],orbits:DEF_TOUR_ORBITS};
+let S,G=newSession(),canSave=false,confirmReset=false,botTimer=null;
 let UI={mode:null,sessChat:[],status:'',busy:false,showSettings:false,setMsg:''};
 const L=()=>I18N[SET.lang];
 
 try{localStorage.setItem('hupc_t','1');canSave=localStorage.getItem('hupc_t')==='1';}catch(e){}
 function saveState(){if(!canSave)return;try{localStorage.setItem(KEY_STATE,JSON.stringify({G,S}));}catch(e){}}
-function loadState(){if(!canSave)return false;try{const j=JSON.parse(localStorage.getItem(KEY_STATE));if(j&&j.G&&j.S){G=j.G;S=j.S;return true;}
-const o=JSON.parse(localStorage.getItem(KEY_STATE_OLD));if(o&&o.G)G={hand:o.G.hand||0,btn:0,net:o.G.net||0,log:o.G.log||[]};}catch(e){}return false;}
-function saveSettings(){if(!canSave)return;try{localStorage.setItem(KEY_SET,JSON.stringify({lang:SET.lang,model:SET.model,remember:SET.remember,key:SET.remember?SET.key:'',np:SET.np,lvl:SET.lvl,stackMode:SET.stackMode,startBB:SET.startBB}));}catch(e){}}
+function loadState(){if(!canSave)return false;try{const j=JSON.parse(localStorage.getItem(KEY_STATE));if(j&&j.G&&j.S){G=j.G;S=j.S;G.tours=G.tours||[];SB=S.sb||CASH_SB;BB=S.bb||CASH_BB;return true;}
+const o=JSON.parse(localStorage.getItem(KEY_STATE_OLD));if(o&&o.G)G={...newSession(),hand:o.G.hand||0,net:o.G.net||0,log:o.G.log||[]};}catch(e){}return false;}
+function saveSettings(){if(!canSave)return;try{localStorage.setItem(KEY_SET,JSON.stringify({lang:SET.lang,model:SET.model,remember:SET.remember,key:SET.remember?SET.key:'',np:SET.np,lvl:SET.lvl,stackMode:SET.stackMode,startBB:SET.startBB,game:SET.game,orbits:SET.orbits}));}catch(e){}}
 function loadSettings(){if(!canSave)return;try{const j=JSON.parse(localStorage.getItem(KEY_SET));if(j)SET=Object.assign(SET,j);}catch(e){}
 SET.np=Math.min(MAX_P,Math.max(MIN_P,+SET.np||MIN_P));if(!LEVELS.includes(SET.lvl))SET.lvl=LEVELS[0];
-if(!STACK_MODES.includes(SET.stackMode))SET.stackMode=STACK_MODES[0];SET.startBB=clampBB(SET.startBB);}
+if(!STACK_MODES.includes(SET.stackMode))SET.stackMode=STACK_MODES[0];SET.startBB=clampBB(SET.startBB);
+if(!GAMES.includes(SET.game))SET.game=GAMES[0];if(!TOUR_ORBITS.includes(+SET.orbits))SET.orbits=DEF_TOUR_ORBITS;SET.orbits=+SET.orbits;}
+function newSession(){return {hand:0,btn:0,net:0,log:[],tours:[]};}
 function clampBB(v){v=Math.round(+v);return Number.isFinite(v)?Math.min(START_BB_MAX,Math.max(START_BB_MIN,v)):DEF_START_BB;}
 
-const bbs=x=>(Math.round(x/2*100)/100)+'bb';
-const sg=x=>(x>=0?'+':'')+bbs(x);
+// Chips as big blinds; b is the big blind to use (default: the current hand's).
+const bbs=(x,b)=>(Math.round(x/(b||BB)*100)/100)+'bb';
+const sg=(x,b)=>(x>=0?'+':'')+bbs(x,b);
+const chips=x=>Math.round(x).toLocaleString('en-US');
 const cs1=c=>R[c%13]+SU[Math.floor(c/13)];
 const cs=a=>a.map(cs1).join(' ');
 const esc=s=>String(s).replace(/&/g,'&amp;').replace(/</g,'&lt;').replace(/>/g,'&gt;').replace(/"/g,'&quot;');
@@ -351,13 +370,34 @@ if(t==='k')m=s>0.85?(strong?P.checkStrongW:0.5):1;else if(t==='c')m=s>0.92?0.5:s
 // ---------- game flow ----------
 function put(i,a){const p=S.p[i];a=Math.min(a,p.stack);p.stack-=a;p.bet+=a;p.contrib+=a;}
 const totalPot=()=>S.pot+S.p.reduce((s,p)=>s+p.bet,0);
-function startHand(){const n=SET.np;G.hand++;G.btn=((G.btn|0)+1)%n;const d=[...Array(52).keys()];for(let i=51;i>0;i--){const j=Math.floor(RNG.deck()*(i+1));[d[i],d[j]]=[d[j],d[i]];}
-const st0=SET.startBB*BB,keep=SET.stackMode==='keep'&&Array.isArray(G.stacks)&&G.stacks.length===n&&G.st0===st0,rb=[];
-const stacks=Array.from({length:n},(_,j)=>{if(!keep)return st0;if(G.stacks[j]<BB){rb.push(j);return st0;}return G.stacks[j];});G.st0=st0;
-S={n:G.hand,np:n,lvl:SET.lvl,sm:SET.stackMode,sbb:SET.startBB,rb,btn:G.btn,d,street:0,board:[],pot:0,p:stacks.map(x=>({stack:x,st0:x,bet:0,contrib:0,cards:[],folded:false,acted:false,W:new Array(1326).fill(1)})),
+function startHand(){const pl=SET.game==='tour'?tourPlan():cashPlan(),n=pl.ids.length;G.hand++;SB=pl.sb;BB=pl.bb;
+const d=[...Array(52).keys()];for(let i=51;i>0;i--){const j=Math.floor(RNG.deck()*(i+1));[d[i],d[j]]=[d[j],d[i]];}
+S={n:G.hand,np:n,lvl:SET.lvl,gm:SET.game,ids:pl.ids,sb:SB,bb:BB,tid:pl.tid,tlv:pl.tlv,sm:SET.stackMode,sbb:SET.startBB,rb:pl.rb,btn:pl.btn,d,street:0,board:[],pot:0,
+p:pl.stacks.map(x=>({stack:x,st0:x,bet:0,contrib:0,cards:[],folded:false,acted:false,W:new Array(1326).fill(1)})),
 cur:BB,minR:BB,nr:0,agg:-1,st:[{s:0,a:[]}],over:false,sd:false,bl:[],chat:[],pf:{key:'',lvl:0,vol:new Array(n).fill(false)}};
 S.p.forEach(p=>p.cards=[d.pop(),d.pop()]);put(sbSeat(),SB);put(bbSeat(),BB);S.toAct=nextActor(bbSeat());
-if(UI.mode==='hand'){UI.mode=null;UI.status='';}confirmReset=false;go();renderReview();}
+if(UI.mode==='hand'){UI.mode=null;UI.status='';}confirmReset=false;
+// Blinds can leave nobody to act (a short stack all in on a blind, covered by the other blind): deal it out.
+if(S.toAct<0)endRound();else go();renderReview();}
+// Cash game: every seat plays; stacks carry over or reset (see STACK_MODES).
+function cashPlan(){const n=SET.np;G.btn=((G.btn|0)+1)%n;
+const st0=SET.startBB*CASH_BB,keep=SET.stackMode==='keep'&&Array.isArray(G.stacks)&&G.stacks.length===n&&G.st0===st0,rb=[];
+const stacks=Array.from({length:n},(_,j)=>{if(!keep)return st0;if(G.stacks[j]<CASH_BB){rb.push(j);return st0;}return G.stacks[j];});G.st0=st0;
+return {ids:Array.from({length:n},(_,j)=>j),stacks,btn:G.btn,rb,sb:CASH_SB,bb:CASH_BB};}
+// Tournament: only players with chips are dealt in; seat 0 is always you, the others keep their bot numbers.
+function tourPlan(){let t=G.tour;if(!t||t.done)t=G.tour=newTour();
+while(t.acc>=t.orbits-1e-9){t.acc-=t.orbits;t.lv++;}
+const ids=t.alive.slice();t.btnId=ids.find(id=>id>t.btnId)??ids[0];const bb=tourBB(t.lv);
+return {ids,stacks:ids.map(id=>t.stacks[id]),btn:ids.indexOf(t.btnId),rb:[],sb:bb/2,bb,tid:t.id,tlv:t.lv};}
+function newTour(){const n=SET.np;return {id:G.tours.length+1,np0:n,sbb:SET.startBB,orbits:SET.orbits,lv:0,acc:0,hands:0,
+alive:Array.from({length:n},(_,j)=>j),stacks:new Array(n).fill(SET.startBB*TOUR_BB[0]),btnId:n-1,out:[],done:false,place:0};}
+function tourBB(lv){if(lv<TOUR_BB.length)return TOUR_BB[lv];return Math.round(TOUR_BB[TOUR_BB.length-1]*TOUR_BB_GROWTH**(lv-TOUR_BB.length+1)/2)*2;}
+// After a tournament hand: store stacks, knock out players with no chips (fewer chips at the start of the hand =
+// worse place) and end the tournament when you are out or alone.
+function tourSettle(){const t=G.tour;if(!t||t.id!==S.tid)return;S.ids.forEach((id,j)=>t.stacks[id]=S.p[j].stack);t.hands++;t.acc+=1/S.np;
+const busted=S.ids.map((id,j)=>j).filter(j=>S.p[j].stack===0).sort((a,b)=>S.p[a].st0-S.p[b].st0);let place=t.alive.length;
+busted.forEach(j=>{t.out.push({id:S.ids[j],place:place--,hand:S.n});});t.alive=t.alive.filter(id=>t.stacks[id]>0);
+const me=t.out.find(x=>x.id===0);if(me||t.alive.length===1){t.done=true;t.place=me?me.place:1;G.tours.push({id:t.id,np0:t.np0,place:t.place,hands:t.hands});}}
 function go(){renderTable();clearTimeout(botTimer);if(!S.over&&S.toAct!==0)botTimer=setTimeout(bot,S.p[0].folded?BOT_DELAY_FAST:BOT_DELAY);}
 // Next seat after `from` that still has to act this round, or -1 when the round is complete.
 function nextActor(from){const live=S.p.filter(canAct);if(!live.length||(live.length===1&&live[0].bet>=S.cur))return -1;
@@ -391,8 +431,9 @@ function finishFold(w){const tot=totalPot();S.p.forEach(p=>p.bet=0);award([{amt:
 function award(pots,sd){const won=new Array(S.np).fill(0);
 pots.forEach(pt=>{const k=pt.w.length,sh=Math.floor(pt.amt/k);let rem=pt.amt-sh*k;pt.w.forEach(j=>won[j]+=sh);
 for(let s=1;rem>0&&s<=S.np;s++){const j=(S.btn+s)%S.np;if(pt.w.includes(j)){won[j]++;rem--;}}});
-S.p.forEach((p,j)=>p.stack+=won[j]);S.pot=pots.reduce((a,p)=>a+p.amt,0);S.pots=pots;S.sd=sd;S.delta=S.p[0].stack-(S.p[0].st0??ST);G.stacks=S.p.map(p=>p.stack);
-G.net+=S.delta;G.log.push({n:S.n,d:S.delta,c:cs(S.p[0].cards),pos:posName(0),np:S.np,h:handSnap()});const old=G.log[G.log.length-1-SESS_DETAIL_MAX];if(old)delete old.h;
+S.p.forEach((p,j)=>p.stack+=won[j]);S.pot=pots.reduce((a,p)=>a+p.amt,0);S.pots=pots;S.sd=sd;S.delta=S.p[0].stack-(S.p[0].st0??ST);
+const e={n:S.n,d:S.delta,c:cs(S.p[0].cards),pos:posName(0),np:S.np,h:handSnap()};
+if(S.gm==='tour'){tourSettle();Object.assign(e,{t:S.tid,lv:S.tlv+1,bb:BB});}else{G.stacks=S.p.map(p=>p.stack);G.net+=S.delta;}G.log.push(e);const old=G.log[G.log.length-1-SESS_DETAIL_MAX];if(old)delete old.h;
 S.over=true;clearTimeout(botTimer);renderTable();renderReview();}
 
 // ---------- the bots ----------
@@ -468,14 +509,15 @@ if(dr&&!riv&&e>=po*P.drawFactor){if(canR&&nOpp===1&&r<P.semiRaise)return D('r',r
 return D('f',0,'fold');}
 
 // ---------- text: history and prompts ----------
-function nm(i){const T=L();return i===0?T.you:S.np===2?T.bot:T.bot+' '+i;}
+function nm(i){const T=L(),id=S.ids?S.ids[i]:i;return i===0?T.you:S.np===2&&S.gm!=='tour'?T.bot:T.bot+' '+id;}
+const botName=id=>L().bot+' '+id;
 function stName(s){return s==='r'?L().runout:L().streets[s];}
 function names(a){const T=L();return a.map(nm).join(T.and);}
 function resText(){const T=L();const ps=S.pots||[];let r;
 if(ps.length<=1){const w=ps[0]?ps[0].w:[];r=(w.length>1?T.split(names(w)):T.win(nm(w[0])))+T.potP(bbs(S.pot));}
 else r=ps.map((pt,k)=>T.potWin(T.potName(k),bbs(pt.amt),pt.w.length>1?T.split(names(pt.w)):T.win(nm(pt.w[0])))).join(T.sep);
 if(S.sd)r+=T.sdPart(liveIdx().map(j=>nm(j)+': '+hn(S.vals[j])).join(T.sep));return r;}
-function histText(){const T=L();let s=T.handHdr(S.n,S.np)+'\n'+T.youLine(posName(0),bbs(S.p[0].st0??ST),cs(S.p[0].cards))+'\n';
+function histText(){const T=L();let s=T.handHdr(S.n,S.np,S.gm==='tour'?T.tourHdr(S.tlv+1,chips(S.sb),chips(S.bb),S.np,tourOf(S.tid).np0):'')+'\n'+T.youLine(posName(0),bbs(S.p[0].st0??ST),cs(S.p[0].cards))+'\n';
 for(let j=1;j<S.np;j++)s+=T.botLine(nm(j),posName(j),bbs(S.p[j].st0??ST))+'\n';
 S.st.forEach(x=>{const acts=x.a.map(a=>T.actLine(nm(a.p),T.verbs[a.t],a.amt!=null?bbs(a.amt)+(a.ai?T.allin:''):''));
 s+=stName(x.s)+(x.b?' ['+cs(x.b)+']':'')+(x.pot!=null?T.potP(bbs(x.pot)):'')+': '+(acts.join(SET.lang==='ja'?'、':', ')||'—')+'\n';});
@@ -483,12 +525,14 @@ if(S.over)s+=T.resultLine(resText(),sg(S.delta))+'\n';return s;}
 function botLogText(){const T=L();return S.bl.map(x=>T.botLog(nm(x.i),stName(x.s),T.botA[x.a],x.e,x.po,x.w?T.botW[x.w](x.arg):'')).join('\n')||'—';}
 function botHands(){const T=L();let s='';for(let j=1;j<S.np;j++)s+=T.botHand(nm(j),cs(S.p[j].cards),S.sd&&!S.p[j].folded)+'\n';return s;}
 function handMsg(){const T=L();return T.reviewReq+'\n\n'+histText()+botHands()+T.botLogTitle+'\n'+botLogText()+'\n'+T.sessionLine(G.log.length,sg(G.net));}
-function sessMsg(){const T=L(),det=G.log.filter(x=>x.h);let s=T.sessReq+'\n\n'+T.sessHdr(G.log.length,sg(G.net))+'\n'+G.log.map(x=>'#'+x.n+' '+(x.np?x.np+'max ':'')+x.pos+' '+x.c+' '+sg(x.d)).join('\n');
+function sessMsg(){const T=L(),det=G.log.filter(x=>x.h);let s=T.sessReq+'\n\n'+T.sessHdr(G.log.length,sg(G.net,CASH_BB))+'\n'+G.log.map(x=>'#'+x.n+' '+(x.t?T.tourTag(x.t,x.lv):'')+(x.np?x.np+'max ':'')+x.pos+' '+x.c+' '+sg(x.d,x.bb||CASH_BB)).join('\n');
 if(det.length)s+='\n\n'+T.sessDetail(det.length)+'\n\n'+det.map(x=>withState(x.h,()=>histText()+botHands())).join('\n');return s;}
 // What the hand history needs from a finished hand, kept in the session log.
-function handSnap(){return {n:S.n,np:S.np,btn:S.btn,st:S.st,pot:S.pot,pots:S.pots,sd:S.sd,vals:S.vals,delta:S.delta,over:true,p:S.p.map(p=>({cards:p.cards,st0:p.st0,folded:p.folded}))};}
-function withState(st,fn){const keep=S;S=st;try{return fn();}finally{S=keep;}}
-function sysText(){return L().sys(S.np);}
+function handSnap(){return {n:S.n,np:S.np,gm:S.gm,ids:S.ids,sb:S.sb,bb:S.bb,tid:S.tid,tlv:S.tlv,talive:S.np,btn:S.btn,st:S.st,pot:S.pot,pots:S.pots,sd:S.sd,vals:S.vals,delta:S.delta,over:true,p:S.p.map(p=>({cards:p.cards,st0:p.st0,folded:p.folded}))};}
+function withState(st,fn){const keep=S,kb=BB;S=st;BB=st.bb||CASH_BB;try{return fn();}finally{S=keep;BB=kb;}}
+function sysText(){return L().sys(S.np,S.gm==='tour');}
+// The tournament a hand belongs to (the running one, or a finished one from the results list).
+function tourOf(id){return G.tour&&G.tour.id===id?G.tour:(G.tours.find(x=>x.id===id)||{np0:0});}
 
 // ---------- Claude API ----------
 async function callClaude(messages){
@@ -524,26 +568,33 @@ else{close();out+='<p>'+inl(l)+'</p>';}}close();return out;}
 function $(id){return document.getElementById(id);}
 function cardH(c,h,sm){const k='cd'+(sm?' s':'');if(h)return '<div class="'+k+' bk"></div>';const red=[1,2].includes(Math.floor(c/13));return '<div class="'+k+'" style="color:'+(red?'var(--red)':'var(--fg)')+'">'+cs1(c)+'</div>';}
 function seat(i){const T=L(),p=S.p[i],me=i===0,cmp=!me&&S.np>2,hide=!me&&!S.over,on=!S.over&&S.toAct===i;
-const tag=p.folded?T.folded:p.stack===0?T.allinTag:'';
-return '<div class="seat'+(cmp?' cmp':'')+(on?' on':'')+(p.folded&&!S.over?' out':'')+'"><div><div style="font-weight:600">'+esc(nm(i))+' <span class="mut">'+posName(i)+' · '+bbs(p.stack)+(tag?' · '+tag:'')+'</span></div><div class="row" style="margin-top:'+(cmp?4:6)+'px">'+p.cards.map(c=>cardH(c,hide,cmp)).join('')
+const tag=p.folded?T.folded:p.stack===0?(S.over&&S.gm==='tour'?T.bustTag:T.allinTag):'';
+return '<div class="seat'+(cmp?' cmp':'')+(on?' on':'')+(p.folded&&!S.over?' out':'')+'"><div><div style="font-weight:600">'+esc(nm(i))+' <span class="mut">'+posName(i)+' · '+bbs(p.stack)+(S.gm==='tour'?' ('+chips(p.stack)+')':'')+(tag?' · '+tag:'')+'</span></div><div class="row" style="margin-top:'+(cmp?4:6)+'px">'+p.cards.map(c=>cardH(c,hide,cmp)).join('')
 +(!me&&S.over&&(!S.sd||p.folded)?'<span class="mut">'+T.revealed+'</span>':'')+'</div></div>'+(p.bet?'<span class="pill">'+bbs(p.bet)+'</span>':'')+'</div>';}
-function renderTset(){const T=L(),pend=S&&(S.np!==SET.np||S.lvl!==SET.lvl||(S.sm??'reset')!==SET.stackMode||(S.sbb??DEF_START_BB)!==SET.startBB);
+function renderTset(){const T=L(),tourOn=SET.game==='tour'&&G.tour&&!G.tour.done,
+pend=S&&((S.gm||'cash')!==SET.game||S.lvl!==SET.lvl||(SET.game==='cash'&&(S.np!==SET.np||(S.sm??'reset')!==SET.stackMode||(S.sbb??DEF_START_BB)!==SET.startBB))),
+pendT=tourOn&&(G.tour.np0!==SET.np||G.tour.sbb!==SET.startBB||G.tour.orbits!==SET.orbits);
 const grp=(lb,ctl)=>'<span style="display:inline-flex;align-items:center;gap:6px;white-space:nowrap"><label>'+lb+'</label>'+ctl+'</span>';
 const sel=(fn,vals,cur,txt)=>'<select onchange="'+fn+'(this.value)">'+vals.map(v=>'<option value="'+v+'"'+(v===cur?' selected':'')+'>'+txt(v)+'</option>').join('')+'</select>';
-let h=grp(T.players,sel('setNp',Array.from({length:MAX_P-MIN_P+1},(_,k)=>MIN_P+k),SET.np,T.playersOpt))
+let h=grp(T.game,sel('setGame',GAMES,SET.game,g=>T.gameOpt[g]))+grp(T.players,sel('setNp',Array.from({length:MAX_P-MIN_P+1},(_,k)=>MIN_P+k),SET.np,T.playersOpt))
 +grp(T.cpu,sel('setLvl',LEVELS,SET.lvl,l=>T.lvl[l]))
-+grp(T.stack,sel('setStackMode',STACK_MODES,SET.stackMode,m=>T.stackMode[m]))
++(SET.game==='tour'?grp(T.blindUp,sel('setOrbits',TOUR_ORBITS,SET.orbits,T.orbitsOpt)):grp(T.stack,sel('setStackMode',STACK_MODES,SET.stackMode,m=>T.stackMode[m])))
 +grp(T.startStack,'<input type="number" style="width:72px" min="'+START_BB_MIN+'" max="'+START_BB_MAX+'" step="1" value="'+SET.startBB+'" onchange="setStartBB(this.value)"><label>bb</label>');
-if(pend)h+='<span class="mut">'+T.nextApply+'</span>';$('tset').innerHTML=h;}
-function renderStats(){const T=L(),nh=G.log.length,b100=nh?' · '+Math.round(G.net/2/nh*100)+'bb/100':'';
-$('stats').innerHTML='<span class="mut">'+T.stats(S.n,nh,sg(G.net),b100)+'</span><span class="row">'+(nh?'<button class="sm" onclick="openReview(\'session\')">'+T.sessionReview+'</button>':'')+'<button class="sm" onclick="resetAll()">'+(confirmReset?T.resetConfirm:T.reset)+'</button></span>'+(canSave?'':'<div class="mut" style="color:var(--warn);width:100%">'+T.noSave+'</div>');}
+if(pend)h+='<span class="mut">'+T.nextApply+'</span>';if(pendT)h+='<span class="mut">'+T.nextTour+'</span>';$('tset').innerHTML=h;}
+function renderStats(){const T=L(),nh=G.log.length,nc=G.log.filter(x=>!x.t).length,b100=nc?' · '+Math.round(G.net/CASH_BB/nc*100)+'bb/100':'';
+const t=S.gm==='tour'?tourOf(S.tid):null,res=G.tours.length?T.tourRes(G.tours.map(x=>T.place(x.place)).join(', ')):'';
+const line=t&&t.done?T.tourOver(t.id)+res:t&&t.alive?T.tourStats(t.id,t.lv+1,chips(tourBB(t.lv)/2),chips(tourBB(t.lv)),Math.max(1,Math.ceil((t.orbits-t.acc)*t.alive.length)),t.alive.length,t.np0)+res:T.stats(S.n,nc,sg(G.net,CASH_BB),b100);
+$('stats').innerHTML='<span class="mut">'+line+'</span><span class="row">'+(nh?'<button class="sm" onclick="openReview(\'session\')">'+T.sessionReview+'</button>':'')+'<button class="sm" onclick="resetAll()">'+(confirmReset?T.resetConfirm:T.reset)+'</button></span>'+(canSave?'':'<div class="mut" style="color:var(--warn);width:100%">'+T.noSave+'</div>');}
 function renderTable(){saveState();renderTset();renderStats();const T=L(),me=S.p[0];let h='';
 if(S.rb&&S.rb.length)h+='<div class="mut" style="margin-bottom:8px">'+esc(T.rebuy(S.rb.map(nm).join(SET.lang==='ja'?'、':', ')))+'</div>';
+const tt=S.gm==='tour'?tourOf(S.tid):null;
+if(tt&&tt.out&&tt.out.length)h+='<div class="mut" style="margin-bottom:8px">'+esc(T.outLine(tt.out.filter(x=>x.id!==0).map(x=>botName(x.id)+(SET.lang==='ja'?'（'+T.place(x.place)+'）':' ('+T.place(x.place)+')')).join(SET.lang==='ja'?'、':', ')))+'</div>';
 for(let j=1;j<S.np;j++)h+=seat(j);
 h+='<div style="border-top:1px solid var(--bd);border-bottom:1px solid var(--bd);padding:14px 0"><div class="row">';
 for(let k=0;k<5;k++)h+=S.board[k]!=null?cardH(S.board[k]):'<div class="cd ph"></div>';
 h+='</div><div class="mut" style="margin-top:8px">'+T.pot+' '+bbs(totalPot())+'</div></div>'+seat(0);
-if(S.over){h+='<div style="margin:10px 0;font-size:15px">'+esc(resText())+' <span style="color:'+(S.delta>=0?'var(--green)':'var(--red)')+'">'+sg(S.delta)+'</span></div><div class="row"><button class="primary" onclick="startHand()">'+T.next+'</button><button onclick="openReview(\'hand\')">'+T.review+'</button></div>';}
+if(S.over){h+='<div style="margin:10px 0;font-size:15px">'+esc(resText())+' <span style="color:'+(S.delta>=0?'var(--green)':'var(--red)')+'">'+sg(S.delta)+'</span></div>'+(tt&&tt.done?'<div style="margin:0 0 10px;font-size:15px;font-weight:600">'+esc(T.tourEnd(tt.place,tt.np0))+'</div>':'')
++'<div class="row"><button class="primary" onclick="startHand()">'+(tt&&tt.done&&SET.game==='tour'?T.newTour:T.next)+'</button><button onclick="openReview(\'hand\')">'+T.review+'</button></div>';}
 else if(S.toAct!==0){h+='<div class="mut" style="margin:10px 0">'+(me.folded?T.youFolded+' ':'')+T.thinking(nm(S.toAct))+'</div>';}
 else{const toCall=S.cur-me.bet,pot=totalPot(),maxTo=me.bet+me.stack,canR=mayRaise(0),minTo=Math.min(S.cur+S.minR,maxTo);
 const limpers=S.nr===0?S.p.filter((x,j)=>j!==bbSeat()&&!x.folded&&x.bet===BB).length:0;
@@ -581,12 +632,14 @@ function setR(v){$('rs').value=v;$('rv').textContent=bbs(+v);}
 function setNp(v){SET.np=Math.min(MAX_P,Math.max(MIN_P,+v));saveSettings();renderTset();}
 function setLvl(v){if(LEVELS.includes(v))SET.lvl=v;saveSettings();renderTset();}
 function setStackMode(v){if(STACK_MODES.includes(v))SET.stackMode=v;saveSettings();renderTset();}
+function setGame(v){if(GAMES.includes(v))SET.game=v;saveSettings();renderTset();}
+function setOrbits(v){if(TOUR_ORBITS.includes(+v))SET.orbits=+v;saveSettings();renderTset();}
 function setStartBB(v){SET.startBB=clampBB(v);saveSettings();renderTset();}
 function toggleLang(){SET.lang=SET.lang==='ja'?'en':'ja';saveSettings();renderAll();}
 function toggleSettings(){UI.showSettings=!UI.showSettings;UI.setMsg='';renderSettings();}
 function saveSet(){SET.key=$('k').value.trim();SET.model=$('m').value.trim()||DEFAULT_MODEL;SET.remember=$('rem').checked;saveSettings();UI.setMsg=L().saved;renderSettings();}
 function clearKey(){SET.key='';saveSettings();UI.setMsg=L().saved;renderSettings();}
-function resetAll(){if(S&&!S.over&&!confirmReset){confirmReset=true;return renderStats();}G={hand:0,btn:0,net:0,log:[]};UI.mode=null;UI.sessChat=[];confirmReset=false;startHand();}
+function resetAll(){if(S&&!S.over&&!confirmReset){confirmReset=true;return renderStats();}G=newSession();UI.mode=null;UI.sessChat=[];confirmReset=false;startHand();}
 
 loadSettings();renderChrome();renderSettings();
 if(loadState())go();else startHand();

@@ -18,6 +18,7 @@
   - **Claudeでレビュー:** Anthropic APIキーを入れると、アプリ内でレビューが返ってきて、そのまま質問を続けられます。
 - **人数とCPUの強さを選べる:** 2人（ヘッズアップ）〜8人。CPUは「標準」と「強い（GTO寄り）」から選べます（次のハンドから反映）。
 - **スタックを選べる:** 初期スタック（10〜500bb、初期値100bb）と、スタックを次のハンドに持ち越すか毎ハンドリセットするかを選べます。持ち越しでは、ビッグブラインドを払えなくなった人は初期スタックでリバイします。
+- **トーナメントモード:** Botとシットアンドゴーを戦えます。全員がレベル1（10/20）のビッグブラインドで数えた初期スタックから始め、ブラインドは1〜4周ごと（1周 = 残っている人数分のハンド）に上がります。チップがなくなった人はリバイせず敗退です。あなたが敗退するか優勝すると終了し、順位を表示します。人数・初期スタック・ブラインドの上がり方の変更は次のトーナメントから反映されます。途中でキャッシュに切り替えても、戻せば続きから再開します。
 - **日本語と英語の切り替え**
 - **成績の保存:** 進行中のハンドとセッション成績（収支、bb/100など）を、ブラウザ内に保存します。「リセット」を押すまで残ります。
 
@@ -74,6 +75,7 @@ A browser-based practice app for no-limit hold'em. Play against bots at a 2- to 
   - **Review with Claude:** Add an Anthropic API key to get reviews in the app and ask follow-up questions.
 - **Choose the table size and CPU strength:** 2 (heads-up) to 8 players, and "Standard" or "Strong (GTO-inspired)" bots (applies from the next hand).
 - **Choose the stacks:** Set the starting stack (10-500bb, 100bb by default) and whether stacks carry over to the next hand or reset every hand. When stacks carry over, anyone who can no longer post the big blind rebuys for the starting stack.
+- **Tournament mode:** Play a sit-and-go against the bots. Everyone starts with the starting stack in big blinds of level 1 (10/20), the blinds go up every 1-4 orbits (one orbit = one hand per player left), and busted players are out with no rebuys. It ends when you bust or win, and shows your finishing place. Changing the table size, starting stack or blind speed applies from the next tournament; switching to cash and back resumes the tournament.
 - **Japanese and English UI**
 - **Saved progress:** The current hand and your session stats (net result, bb/100, etc.) are stored in your browser until you select "Reset".
 

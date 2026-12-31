@@ -91,10 +91,31 @@ test('same seeds give the same hand', () => {
   assert.strictEqual(JSON.stringify(b.S.st), sa);
 });
 
-test('STRONG_PARAMS in index.html has exactly the tuned keys', () => {
+test('Strong checks to the previous street\'s aggressor instead of donk betting', () => {
+  const E = load();
+  const P = { ...E.run('STRONG_PARAMS'), leadP: 0 };
+  let spots = 0;
+  for (let h = 0; h < 400; h++) {
+    const np = h % 2 ? 2 : 6;
+    const { S } = playHand(E, { np, btn: h % np, deckSeed: h, playSeed: h + 7, seats: Array.from({ length: np }, () => ({ lvl: 'strong', params: P, pf: true })), reader: (i) => (i + 1) % np });
+    const flop = S.st[1];
+    if (!flop || flop.s !== 1) continue;
+    const raises = S.st[0].a.filter((a) => a.t === 'r' || a.t === 'b');
+    if (!raises.length) continue;
+    const agg = raises[raises.length - 1].p;
+    for (const a of flop.a) {
+      if (a.p === agg) break;
+      spots++;
+      assert.strictEqual(a.t, 'k', `hand ${h}`);
+    }
+  }
+  assert.ok(spots > 30, `only ${spots} spots`);
+});
+
+test('STRONG_PARAMS in index.html has exactly the tuned and fixed keys', () => {
   const E = load();
   const keys = Object.keys(E.run('STRONG_PARAMS')).sort();
   assert.deepStrictEqual(keys, Object.keys(BASELINE_PARAMS).sort());
-  const { SPACE } = require('../tune');
-  assert.deepStrictEqual(SPACE.map((s) => s[0]).sort(), keys);
+  const { SPACE, FIXED } = require('../tune');
+  assert.deepStrictEqual([...SPACE.map((s) => s[0]), ...FIXED].sort(), keys);
 });

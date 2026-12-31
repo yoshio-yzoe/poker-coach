@@ -20,6 +20,8 @@ const SPACE = [
   ['rlRiv', 0.7, 1.1], ['rlIP', 0.75, 1.1], ['rlOOP', 0.65, 1.05], ['drawFactor', 0.5, 1], ['raiseAdd', 0.05, 0.25], ['raiseP', 0.3, 1],
   ['bluffRead', 0.2, 1.2], ['checkStrongW', 0.2, 1], ['commit', 0.3, 0.7],
 ];
+// STRONG_PARAMS that are design choices, kept out of the search: bot-vs-bot results barely depend on them.
+const FIXED = ['leadP'];
 const D = SPACE.length;
 // Deal pairs per candidate and table size (scaled by --scale), and the weight of each size in the fitness.
 const TABLES = [{ np: 2, pairs: 4000, w: 0.35 }, { np: 3, pairs: 1000, w: 0.1 }, { np: 6, pairs: 1500, w: 0.35 }, { np: 8, pairs: 800, w: 0.2 }];
@@ -204,4 +206,4 @@ async function main() {
 }
 
 if (require.main === module) main().catch((e) => { console.error(e); process.exit(1); });
-module.exports = { evalChunk, eigSym, cmaInit, cmaAsk, cmaTell, SPACE, toParams, toVec };
+module.exports = { evalChunk, eigSym, cmaInit, cmaAsk, cmaTell, SPACE, FIXED, toParams, toVec };

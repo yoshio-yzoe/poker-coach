@@ -51,11 +51,33 @@ node eval.js out/eval.json --params out/tune/params.json
 node --test test/*.test.js
 ```
 
+## Heads-up postflop (experimental)
+
+`post.js` learns heads-up play from the flop on by self-play (external-sampling MCCFR, `cfr/postcfr.cpp`), starting
+from the ranges of the embedded preflop tables. A CFR run is not steered by results against particular bots, which is
+what pushed bluffs out of `STRONG_PARAMS`.
+
+```sh
+clang++ -std=c++17 -O3 -mcpu=native -pthread cfr/postcfr.cpp -o cfr/bin/postcfr
+node post.js run out/post --until 04:30        # or --seconds 600; --resume continues from out/post/post.bin
+```
+
+The run leaves the working tree alone. It writes `out/post/index.trained.html` (the app with the new table in
+`POST_DATA`) and `out/post/REPORT.md`: how much a best response still wins, results against the current CPU, the
+Standard CPU and two crude opponents (one that always bets, one that never folds), and self-play frequencies.
+To adopt a result, run `node post.js embed out/post/table.txt ../../index.html ../../index.html`.
+
+Players remember only a summary of earlier streets, so the result is an approximation, not an equilibrium. The
+best-response figure is a lower bound measured inside the same abstraction.
+
 ## Keeping the solver and the app in sync
 
 The abstract preflop tree is defined twice: `options()`/`apply()` in `cfr/pfcfr.cpp` and `pfOptions()`/`act()`
 in `index.html`. `test/cfr.test.js` walks both trees for every table size and fails if keys, actions or raise
 sizes differ. Change both together. The same test checks that both hand evaluators agree.
+
+`cfr/postcfr.cpp` and the `post*` functions in `index.html` share the postflop abstraction in the same way;
+`test/post.test.js` replays the solver's random hands through the app.
 
 `test/engine.test.js` replays hands from the pre-training build (commit `3c77a0d`) with the same random
 numbers, so the "pre-training Strong CPU" used as an opponent is exactly that build's behavior.

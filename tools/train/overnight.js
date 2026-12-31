@@ -83,7 +83,8 @@ async function main() {
   log(`overnight start: budget ${HOURS}h (deadline ${new Date(DEADLINE).toISOString()}), out=${OUT}, quick=${QUICK}`);
   // 1. build + tests
   const b = await run('build', 'clang++', ['-std=c++17', '-O3', '-mcpu=native', '-pthread', 'cfr/pfcfr.cpp', '-o', 'cfr/bin/pfcfr']);
-  if (!b.ok) { log('build failed; aborting'); return; }
+  const b2 = await run('build_post', 'clang++', ['-std=c++17', '-O3', '-mcpu=native', '-pthread', 'cfr/postcfr.cpp', '-o', 'cfr/bin/postcfr']); // its tests run below
+  if (!b.ok || !b2.ok) { log('build failed; aborting'); return; }
   fs.mkdirSync(path.join(HERE, 'cache'), { recursive: true });
   // 2. equity tables (the tests below need them)
   await run('eqgen', path.join(HERE, 'cfr', 'bin', 'pfcfr'), ['eqgen', path.join(HERE, 'cache'), QUICK ? '20000' : '100000', QUICK ? '2000' : '10000']);

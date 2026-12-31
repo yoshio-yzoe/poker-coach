@@ -56,7 +56,7 @@ test('refactored engine replays the pre-training build with the same random stre
         const seats = same(lvl).map((x) => ({ ...x, params: N.ctx.__base }));
         N.ctx.__seats = seats;
         N.run(`RNG.deck=()=>globalThis.__r();RNG.play=()=>globalThis.__r();HOOK.human=-1;
-HOOK.lvl=i=>globalThis.__seats[i].lvl;HOOK.params=i=>globalThis.__seats[i].params;HOOK.pf=()=>false;
+HOOK.lvl=i=>globalThis.__seats[i].lvl;HOOK.params=i=>globalThis.__seats[i].params;HOOK.pf=()=>false;HOOK.post=()=>false;
 HOOK.read=()=>({lvl:S.lvl,pf:false,P:globalThis.__base});
 SET.np=${np};SET.lvl='${lvl}';G.btn=${h % np};startHand();`);
         const Sn = N.run('S');

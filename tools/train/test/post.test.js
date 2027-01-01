@@ -1,5 +1,5 @@
 'use strict';
-// Heads-up postflop: the solver and the app agree on every spot (infoset) and bet size, and packed strategies decode.
+// Two-player postflop: the solver and the app agree on every spot (infoset) and bet size, and packed strategies decode.
 const test = require('node:test');
 const assert = require('node:assert');
 const fs = require('fs');
@@ -9,25 +9,27 @@ const { execFileSync } = require('child_process');
 const { load, playHand, INDEX } = require('../engine');
 const { encode, split, writeStarts, embedInto, BIN } = require('../post');
 
-test('app and solver agree on infosets and sizes along random hands', () => {
+// At a bigger table the two players left are the small blind and the button, and everyone else has folded.
+for (const np of [2, 6]) test(`app and solver agree on infosets and sizes along random hands, ${np} players`, () => {
   const f = path.join(fs.mkdtempSync(path.join(os.tmpdir(), 'post-')), 'starts.txt');
-  writeStarts(f);
+  writeStarts(f, np);
+  const seat = np === 2 ? [0, 1] : [2, 1];
   const lines = execFileSync(BIN, ['walk', f, '1500', '11'], { encoding: 'utf8', maxBuffer: 1 << 28 }).trim().split('\n');
   const E = load();
-  E.run("updRange=function(){};HOOK.human=-1;SET.np=2;G.btn=0;");
+  E.run("updRange=function(){};HOOK.human=-1;SET.np=" + np + ';G.btn=0;');
   let n = 0;
   const seen = new Set();
   for (const line of lines) {
     const v = line.split(' ');
     if (v[0] === 'H') {
-      const [c, st, agg, a, b, d, e, ...bd] = v.slice(1).map(Number);
-      E.ctx.__h = { c, st, agg, h: [[a, b], [d, e]], bd };
-      E.run(`G.btn=0;startHand();SB=10;BB=20;{const h=globalThis.__h;S.street=1;S.board=h.bd.slice(0,3);S.d=[h.bd[4],h.bd[3]];S.pot=2*h.c;S.cur=0;S.minR=20;S.agg=h.agg;S.toAct=0;
-S.p.forEach((p,j)=>Object.assign(p,{stack:h.st,bet:0,contrib:h.c,cards:h.h[j],acted:false,folded:false}));
-S.st=[{s:0,a:h.agg<0?[]:[{p:h.agg,t:'r',amt:h.c}]},{s:1,b:S.board.slice(),pot:S.pot,a:[]}];}`);
+      const [pot, st, agg, a, b, d, e, ...bd] = v.slice(1).map(Number);
+      E.ctx.__h = { pot, st, agg: agg < 0 ? -1 : seat[agg], seat, h: [[a, b], [d, e]], bd };
+      E.run(`G.btn=0;startHand();SB=10;BB=20;{const h=globalThis.__h;S.street=1;S.board=h.bd.slice(0,3);S.d=[h.bd[4],h.bd[3]];S.pot=h.pot;S.cur=0;S.minR=20;S.agg=h.agg;S.toAct=h.seat[0];
+const folds=[];S.p.forEach((p,j)=>{const k=h.seat.indexOf(j);if(k<0)folds.push({p:j,t:'f'});Object.assign(p,{stack:h.st,bet:0,contrib:k<0?0:h.pot/2,cards:k<0?p.cards:h.h[k],acted:false,folded:k<0});});
+S.st=[{s:0,a:h.agg<0?folds:[{p:h.agg,t:'r',amt:h.pot/2},...folds]},{s:1,b:S.board.slice(),pot:S.pot,a:[]}];}`);
       continue;
     }
-    const [i, ix, a, to] = v.slice(1).map(Number), w = split(ix), S = E.run('S');
+    const [pl, ix, a, to] = v.slice(1).map(Number), i = seat[pl], w = split(ix), S = E.run('S');
     assert.strictEqual(S.toAct, i, line);
     const q = E.run(`postInfo(${i})`);
     assert.deepStrictEqual([q.block, q.card], [w.block, w.card], `${line} board ${S.board}`);
@@ -60,4 +62,19 @@ test('packed strategies decode and drive a heads-up hand', () => {
     used += S.bl.filter((b) => b.s > 0 && b.w === 'cfr').length;
   }
   assert.ok(used > 100, `table used ${used} times`);
+});
+
+test('the multi table plays two-player pots at 3 to 6 players only', () => {
+  const E = load(), P = E.run('STRONG_PARAMS'), seat = { lvl: 'strong', params: P, pf: true, post: true };
+  for (const np of [3, 6, 7, 8]) {
+    let used = 0;
+    for (let h = 0; h < 150; h++) {
+      const { net, S } = playHand(E, { np, btn: h % np, deckSeed: h, playSeed: h + 1, seats: Array(np).fill(seat), reader: () => 0 });
+      assert.strictEqual(net.reduce((a, b) => a + b, 0), 0);
+      const n = S.bl.filter((b) => b.s > 0 && b.w === 'cfr').length;
+      if (n) assert.strictEqual(S.st[0].a.filter((a) => a.t === 'f').length, np - 2);
+      used += n;
+    }
+    assert.ok(np <= 6 ? used > 20 : used === 0, `${np} players: table used ${used} times`);
+  }
 });

@@ -1,4 +1,5 @@
-// Heads-up postflop CFR solver for the poker coach's "Strong" CPU.
+// Two-player postflop CFR solver for the poker coach's "Strong" CPU: heads-up tables, or bigger tables where all
+// but two players folded before the flop.
 //
 // Self-play with external-sampling MCCFR on an abstract heads-up game that starts on the flop. The preflop is
 // fixed: starts.txt (written by post.js from the app's own preflop tables) lists every line that reaches the flop
@@ -14,6 +15,7 @@
 //
 // Subcommands:
 //   solve <starts.txt> <seconds> <out.bin> [--threads T] [--seed s] [--log-every sec] [--br-seconds s] [--resume]
+//         [--lead-cap x]   bet into the previous street's aggressor at most this often (default 1 = no limit)
 //         out.bin: header + average-strategy sums + regrets; rewritten at every log line, so a stopped run is usable
 //   dump  <out.bin> <table.txt>     one line per visited infoset: index weight p0 p1 p2 p3
 //   walk  <starts.txt> <count> <seed>   random playouts for the parity test
@@ -144,28 +146,35 @@ static inline int applySlot(St& s, int i, int sit, int a) {
 }
 
 // ---------------------------------------------------------------- flop starts
-struct Line { double contribBB; int agg; float p[2][NC]; }; // p[player][class]; agg = preflop aggressor or -1
+struct Line { double contribBB, deadBB; int agg; }; // chips of each player / of folded players; agg = preflop aggressor or -1
 static vector<Line> LINES;
+static vector<float> LINEP[2][NC]; // [player][class][line]: chance to take the line
+static double START_MAX = 0;       // largest total chance of any two hands to reach the flop; scales the sampling
 static void loadStarts(const char* f) {
   FILE* h = fopen(f, "r"); if (!h) { fprintf(stderr, "cannot read %s\n", f); exit(1); }
   int n; if (fscanf(h, "%d", &n) != 1) exit(1);
   for (int k = 0; k < n; k++) {
-    Line L; if (fscanf(h, "%lf %d", &L.contribBB, &L.agg) != 2) exit(1);
-    for (int q = 0; q < 2; q++) for (int c = 0; c < NC; c++) if (fscanf(h, "%f", &L.p[q][c]) != 1) exit(1);
+    Line L; if (fscanf(h, "%lf %lf %d", &L.contribBB, &L.deadBB, &L.agg) != 3) exit(1);
+    for (int q = 0; q < 2; q++) for (int c = 0; c < NC; c++) { float x; if (fscanf(h, "%f", &x) != 1) exit(1); LINEP[q][c].push_back(x); }
     LINES.push_back(L);
   }
   fclose(h);
+  for (int a = 0; a < NC; a++) for (int b = 0; b < NC; b++) {
+    double t = 0; for (int k = 0; k < n; k++) t += (double)LINEP[0][a][k] * LINEP[1][b][k];
+    START_MAX = max(START_MAX, t);
+  }
 }
 static double sampleDepth(Rng& r) { return r.unif() < 0.5 ? 100 : 20 * pow(10, r.unif()); } // bb; half at 100, rest 20-200
 // Picks a preflop line for the two hands; false when the hand ends (or is all-in) before the flop.
 static bool sampleStart(Rng& r, const int* cls, double depth, St& s) {
-  double x = r.unif();
-  for (auto& L : LINES) {
-    x -= (double)L.p[0][cls[0]] * L.p[1][cls[1]];
+  double x = r.unif() * START_MAX; const float *pa = LINEP[0][cls[0]].data(), *pb = LINEP[1][cls[1]].data();
+  for (size_t k = 0; k < LINES.size(); k++) {
+    x -= (double)pa[k] * pb[k];
     if (x < 0) {
+      const Line& L = LINES[k];
       if (L.contribBB >= depth * 0.8) return false;
       int c = jsRound(L.contribBB * BBC), st = jsRound(depth * BBC) - c;
-      s = St{0, 2 * c, 0, BBC, 0, -1, L.agg, {st, st}, {0, 0}, {false, false}};
+      s = St{0, 2 * c + jsRound(L.deadBB * BBC), 0, BBC, 0, -1, L.agg, {st, st}, {0, 0}, {false, false}};
       return true;
     }
   }
@@ -181,6 +190,13 @@ struct Solver {
   static void match(const float* r, int A, double* s) {
     double t = 0; for (int a = 0; a < A; a++) { s[a] = r[a] > 0 ? r[a] : 0; t += s[a]; }
     for (int a = 0; a < A; a++) s[a] = t > 0 ? s[a] / t : 1.0 / A;
+  }
+  // Keeps donk bets (player 0 betting into the aggressor of the previous street) to leadCap of the time. They still
+  // happen, so the other player learns how to answer them.
+  double leadCap = 1;
+  void capLead(const St& s, int i, int sit, double* g) const {
+    if (leadCap >= 1 || sit || i || s.prev != 1 || 1 - g[0] <= leadCap) return;
+    double k = leadCap / (1 - g[0]); g[0] = 1 - leadCap; for (int a = 1; a < 4; a++) g[a] *= k;
   }
   static double payoff(const St& s, int p, int code, int folder, const Deal& d) {
     // value = chips won from here on, counting the pot on the flop as already in the middle
@@ -198,14 +214,14 @@ struct Solver {
     };
     if (i == p) {
       float* r = &(mode ? brReg : reg)[ix * 4LL];
-      match(r, A, sg);
+      match(r, A, sg); capLead(s, i, sit, sg);
       double v[4], ev = 0;
       for (int a = 0; a < A; a++) { v[a] = next(a); ev += sg[a] * v[a]; }
       for (int a = 0; a < A; a++) r[a] += (float)(w * (v[a] - ev) / BBC);
       return ev;
     }
     if (mode) for (int a = 0; a < A; a++) sg[a] = frozen[ix * 4LL + a];
-    else { match(&reg[ix * 4LL], A, sg); float* g = &avg[ix * 4LL]; for (int a = 0; a < A; a++) g[a] += (float)(w * sg[a]); }
+    else { match(&reg[ix * 4LL], A, sg); capLead(s, i, sit, sg); float* g = &avg[ix * 4LL]; for (int a = 0; a < A; a++) g[a] += (float)(w * sg[a]); }
     double x = rng.unif(); int a = 0;
     for (; a < A - 1; a++) { x -= sg[a]; if (x < 0) break; }
     return next(a);
@@ -264,7 +280,7 @@ static void bestResponse(Solver& S, double sec, int T, uint64_t seed) {
     for (int t = 0; t < T; t++) th.emplace_back([&, t] { S.worker(seed + 1000 * (phase + 1) + t, 1, &sum[t], &n[t]); });
     this_thread::sleep_for(chrono::duration<double>(sec)); S.stop = true; for (auto& x : th) x.join();
     double a = 0; long long m = 0; for (int t = 0; t < T; t++) { a += sum[t]; m += n[t]; }
-    if (phase) printf("best response wins at least %.1f bb/100 (100bb, average of both positions, %lld deals)\n", a / m / 2 / BBC * 100, m);
+    if (phase) printf("best response wins at least %.1f bb/100 (100bb, average of both positions, %lld deals)\n", a / m / 2 / BBC * 100 * START_MAX, m); // per 100 deals of two hands, whether or not they reach the flop
   }
 }
 
@@ -273,7 +289,7 @@ static int cmdSolve(int c, char** v) {
   loadStarts(v[2]); double sec = atof(v[3]); string out = v[4];
   int T = atoi(opt(c, v, "--threads", "8")); uint64_t seed = strtoull(opt(c, v, "--seed", "1"), 0, 10);
   double every = atof(opt(c, v, "--log-every", "300")), brs = atof(opt(c, v, "--br-seconds", "0"));
-  Solver S; for (int i = 0; i < c; i++) if (!strcmp(v[i], "--resume")) printf("resume: %s\n", loadFile(S, out) ? "ok" : "no checkpoint, starting fresh");
+  Solver S; S.leadCap = atof(opt(c, v, "--lead-cap", "1")); for (int i = 0; i < c; i++) if (!strcmp(v[i], "--resume")) printf("resume: %s\n", loadFile(S, out) ? "ok" : "no checkpoint, starting fresh");
   auto t0 = chrono::steady_clock::now(); auto el = [&] { return chrono::duration<double>(chrono::steady_clock::now() - t0).count(); };
   vector<thread> th; for (int t = 0; t < T; t++) th.emplace_back([&, t] { S.worker(seed * 7919 + S.deals + t, 0, nullptr, nullptr); });
   double nextLog = every; vector<float> prev;
@@ -305,7 +321,7 @@ static int cmdDump(int c, char** v) {
   }
   fclose(h); return 0;
 }
-// "H contrib stack agg btnCards bbCards board" then "N player index slot targetOrMinus1" per decision.
+// "H pot stack agg btnCards bbCards board" then "N player index slot targetOrMinus1" per decision.
 static int cmdWalk(int c, char** v) {
   if (c < 5) return 2;
   loadStarts(v[2]); int n = atoi(v[3]); Rng r(strtoull(v[4], 0, 10)); int dk[52]; for (int i = 0; i < 52; i++) dk[i] = i; Board B;
@@ -313,7 +329,7 @@ static int cmdWalk(int c, char** v) {
     for (int k = 0; k < 9; k++) swap(dk[k], dk[k + r.below(52 - k)]);
     int cls[2] = {classOf(dk[5], dk[6]), classOf(dk[7], dk[8])}; St s; if (!sampleStart(r, cls, sampleDepth(r), s)) continue;
     n--; B.init(dk);
-    printf("H %d %d %d %d %d %d %d", s.pot / 2, s.stack[0], s.prev, dk[5], dk[6], dk[7], dk[8]); for (int k = 0; k < 5; k++) printf(" %d", dk[k]); puts("");
+    printf("H %d %d %d %d %d %d %d", s.pot, s.stack[0], s.prev, dk[5], dk[6], dk[7], dk[8]); for (int k = 0; k < 5; k++) printf(" %d", dk[k]); puts("");
     for (int i = 0; i >= 0;) {
       int sit = situation(s, i), A = numActions(sit), a = r.below(A), to = a >= 1 && !(sit && a == 1) ? slotTo(s, i, sit, a) : -1;
       if (sit && a == 0 && r.unif() < 0.8) a = 1, to = -1; // mostly keep going

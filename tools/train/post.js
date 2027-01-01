@@ -4,7 +4,8 @@
 //
 // usage: node post.js run <outDir> [--until HH:MM | --seconds S] [--threads T] [--pairs N] [--max-kb K] [--resume]
 //                                  [--players N]           2 = heads-up (default); more = pots where all but two
-//                                                          players of an N-player table folded before the flop
+//                                                          players of an N-player table folded before the flop;
+//                                                          "7,8" trains one table for both sizes
 //        node post.js starts <file> [--players N]         flop starts from the embedded preflop tables
 //        node post.js embed <table.txt> <in.html> <out.html> [--max-kb K] [--players N]
 const fs = require('fs');
@@ -20,7 +21,7 @@ const EVAL_SHARE = 0.12, BR_SECONDS = 300, DEF_MAX_KB = 300, MIN_LINE = 1e-5; //
 
 // ---------------------------------------------------------------- flop starts
 // Walks the app's preflop tree for an np-player table and lists every line that leaves two players on the flop:
-// {contrib, dead (bb), agg, reach}, with player 0 out of position. `reach` holds the chance that each hand class
+// {contrib, dead (bb), agg, kind, reach}, with player 0 out of position. `reach` holds the chance that each hand class
 // takes the line; the folded players' share is an average over their hands (it ignores card removal).
 const COMBOS = Array.from({ length: NC }, (_, c) => { const a = Math.floor(c / 13), b = c % 13; return a === b ? 6 : a > b ? 4 : 12; });
 const meanOf = (r) => r.reduce((t, x, c) => t + x * COMBOS[c], 0) / 1326;
@@ -36,7 +37,7 @@ function startLines(np = 2) {
       if (live.length !== 2) return;
       const others = reach.reduce((t, r, j) => (live.includes(j) ? t : t * meanOf(r)), 1), c = S.p[live[0]].contrib;
       if (S.p[live[1]].contrib !== c) throw new Error('uneven pot');
-      out.push({ contrib: c / 2, dead: (S.pot - 2 * c) / 2, agg: live.indexOf(S.agg), reach: [reach[live[0]].map((x) => x * others), reach[live[1]]] });
+      out.push({ contrib: c / 2, dead: (S.pot - 2 * c) / 2, agg: live.indexOf(S.agg), kind: E.run('postKind()'), reach: [reach[live[0]].map((x) => x * others), reach[live[1]]] });
       return;
     }
     const i = S.toAct, o = E.run(`pfOptions(${i})`), node = E.run('pfNode(S.pf.key)');
@@ -55,9 +56,9 @@ function startLines(np = 2) {
   walk(Array.from({ length: np }, () => new Array(NC).fill(1)));
   return out;
 }
-function writeStarts(file, np) {
-  const L = startLines(np);
-  fs.writeFileSync(file, `${L.length}\n` + L.map((l) => `${l.contrib} ${l.dead} ${l.agg}\n${l.reach.map((v) => v.map((x) => +x.toPrecision(5)).join(' ')).join('\n')}\n`).join(''));
+function writeStarts(file, ...nps) {
+  const L = nps.flatMap((np) => startLines(np));
+  fs.writeFileSync(file, `${L.length}\n` + L.map((l) => `${l.contrib} ${l.dead} ${l.agg} ${l.kind}\n${l.reach.map((v) => v.map((x) => +x.toPrecision(5)).join(' ')).join('\n')}\n`).join(''));
   return L;
 }
 
@@ -72,7 +73,9 @@ function quantize(p, q) {
   return fl;
 }
 function split(ix) { // infoset index -> {block, card}
-  for (let s = 0, base = 0; s < 3; s++) { const n = NBLOCK * CARDS[s]; if (ix < base + n) return { block: s * NBLOCK + Math.floor((ix - base) / CARDS[s]), card: (ix - base) % CARDS[s] }; base += n; }
+  const size = NBLOCK * (CARDS[0] + CARDS[1] + CARDS[2]), kind = Math.floor(ix / size);
+  ix %= size;
+  for (let s = 0, base = 0; s < 3; s++) { const n = NBLOCK * CARDS[s]; if (ix < base + n) return { block: (kind * 3 + s) * NBLOCK + Math.floor((ix - base) / CARDS[s]), card: (ix - base) % CARDS[s] }; base += n; }
   throw new Error('index ' + ix);
 }
 // rows: [index, weight, p0..p3]. Keeps the most visited infosets that fit into maxKb.
@@ -99,7 +102,8 @@ function encode(rows, maxKb) {
 }
 const readTable = (f) => fs.readFileSync(f, 'utf8').trim().split('\n').map((l) => l.split(' ').map(Number));
 function embedInto(html, data, np = 2) {
-  const m = np > 2 ? 'POST_DATA_MULTI' : 'POST_DATA', re = new RegExp(`/\\*<${m}>\\*/[\\s\\S]*?/\\*</${m}>\\*/`);
+  const max = +/const POST_MULTI_MAX=(\d+)/.exec(html)[1];
+  const m = np === 2 ? 'POST_DATA' : np <= max ? 'POST_DATA_MULTI' : 'POST_DATA_FULL', re = new RegExp(`/\\*<${m}>\\*/[\\s\\S]*?/\\*</${m}>\\*/`);
   if (!re.test(html)) throw new Error(`marker ${m} not found`);
   return html.replace(re, () => `/*<${m}>*/'${data}'/*</${m}>*/`);
 }
@@ -158,8 +162,10 @@ function freqChunk({ file, np, post, seed0, count }) {
 }
 
 // ---------------------------------------------------------------- run
+const HEADLINE = 3; // the rows against the current CPU decide on adoption, so they get this many times the deals
 const args = process.argv.slice(2);
 const opt = (n, d) => { const i = args.indexOf(n); return i >= 0 ? args[i + 1] : d; };
+const sizes = () => opt('--players', '2').split(',').map(Number).sort((a, b) => a - b);
 function deadline() {
   const u = opt('--until');
   if (!u) return Date.now() + +opt('--seconds', 3600) * 1000;
@@ -169,7 +175,7 @@ function deadline() {
 }
 async function run(outDir) {
   fs.mkdirSync(outDir, { recursive: true });
-  const T0 = new Date(), end = deadline(), threads = +opt('--threads', 8), np = +opt('--players', 2), f = (n) => path.join(outDir, n), report = [];
+  const T0 = new Date(), end = deadline(), threads = +opt('--threads', 8), nps = sizes(), np = nps[nps.length - 1], f = (n) => path.join(outDir, n), report = [];
   const log = (s) => { const l = `[${new Date().toISOString()}] ${s}`; console.log(l); fs.appendFileSync(f('log.txt'), l + '\n'); };
   const sh = (argv) => new Promise((ok, ng) => {
     const p = spawn(BIN, argv, { stdio: ['ignore', 'pipe', 'pipe'] }); let tail = '';
@@ -182,7 +188,7 @@ async function run(outDir) {
   try {
     fs.copyFileSync(INDEX, f('index.before.html')); // evaluate one fixed build even if the app is edited meanwhile
     log(`start: training ${sec}s with ${threads} threads, all done by ${new Date(end).toString()}`);
-    log(`${writeStarts(f('starts.txt'), np).length} preflop lines, ${np} players`);
+    log(`${writeStarts(f('starts.txt'), ...nps).length} preflop lines, ${nps} players`);
     // Bigger tables: the same limit on donk bets as the rules (leadP).
     const cap = np > 2 ? load().run('STRONG_PARAMS.leadP') : 1;
     const tail = await sh(['solve', f('starts.txt'), String(sec), f('post.bin'), '--threads', String(threads), '--log-every', String(Math.max(5, Math.min(300, sec / 4))), '--br-seconds', String(br), '--lead-cap', String(cap), ...(args.includes('--resume') ? ['--resume'] : [])]);
@@ -195,9 +201,9 @@ async function run(outDir) {
     const file = f('index.trained.html'), pairs = +opt('--pairs', 12000), CH = 100;
     const jobs = [];
     for (const bb of [100, 40]) for (const rival of Object.keys(RIVALS)) for (const who of ['trained', 'current']) if (who !== rival) jobs.push({ who, rival, bb, np });
-    if (np > 2 && np !== 3) jobs.push({ who: 'trained', rival: 'current', bb: 100, np: 3 }); // the table also serves smaller sizes
+    for (const n of nps.length > 1 ? nps.slice(0, -1) : np > 3 ? [3] : []) jobs.push({ who: 'trained', rival: 'current', bb: 100, np: n }); // the table also serves smaller sizes
     const tasks = [];
-    jobs.forEach((j, ji) => { for (let k = 0; k < pairs; k += CH) tasks.push({ ji, a: { file, ...j, seed0: 424242 + k * 7919 + j.bb, count: Math.min(CH, pairs - k) } }); });
+    jobs.forEach((j, ji) => { const n = pairs * (j.rival === 'current' ? HEADLINE : 1); for (let k = 0; k < n; k += CH) tasks.push({ ji, a: { file, ...j, seed0: 424242 + k * 7919 + j.bb, count: Math.min(CH, n - k) } }); });
     const res = await pool().runTasks(__filename, 'evalChunk', tasks.map((t) => t.a), threads);
     report.push('', `Results, bb/100 per seat with 95% interval, half of the seats each (same deals for both rows of a rival):`);
     jobs.forEach((j, ji) => {
@@ -214,14 +220,14 @@ async function run(outDir) {
     }
     log('done');
   } catch (e) { report.push('FAILED: ' + (e && e.stack || e)); log(report[report.length - 1]); process.exitCode = 1; }
-  fs.writeFileSync(f('REPORT.md'), [`# Two-player postflop training, ${np} players at the table`, '', `Started ${T0.toString()}, finished ${new Date().toString()}`, '', '```', ...report, '```', ''].join('\n'));
+  fs.writeFileSync(f('REPORT.md'), [`# Two-player postflop training, ${nps} players at the table`, '', `Started ${T0.toString()}, finished ${new Date().toString()}`, '', '```', ...report, '```', ''].join('\n'));
 }
 
 if (require.main === module) {
   const usage = () => { console.error('usage: see the top of post.js'); process.exit(2); };
   if (args[0] === 'run' && args[1]) run(path.resolve(args[1]));
-  else if (args[0] === 'starts' && args[1]) console.log(`${writeStarts(args[1], +opt('--players', 2)).length} lines`);
-  else if (args[0] === 'embed' && args[3]) { const e = encode(readTable(args[1]), +opt('--max-kb', DEF_MAX_KB)); fs.writeFileSync(args[3], embedInto(fs.readFileSync(args[2], 'utf8'), e.data, +opt('--players', 2))); console.log(`${e.kept} spots, ${(e.data.length / 1024).toFixed(0)} KB`); }
+  else if (args[0] === 'starts' && args[1]) console.log(`${writeStarts(args[1], ...sizes()).length} lines`);
+  else if (args[0] === 'embed' && args[3]) { const e = encode(readTable(args[1]), +opt('--max-kb', DEF_MAX_KB)); fs.writeFileSync(args[3], embedInto(fs.readFileSync(args[2], 'utf8'), e.data, sizes().pop())); console.log(`${e.kept} spots, ${(e.data.length / 1024).toFixed(0)} KB`); }
   else usage();
 }
 module.exports = { evalChunk, freqChunk, encode, split, startLines, writeStarts, embedInto, BIN };

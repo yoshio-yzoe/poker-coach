@@ -72,6 +72,9 @@ the flop, and uses `POST_DATA_MULTI`; the app plays it at tables of three to six
 it did not beat the rules). Dead blinds count towards the pot. Donk bets are capped at
 `STRONG_PARAMS.leadP`, so the strategy still learns to answer them. Pots with three or more players on the flop stay with the rules.
 
+`--players 7,8` does the same for full tables (`POST_DATA_FULL`). There the spots also tell apart how strong the last
+preflop raiser's range is (`postKind()`): late or blind raise, middle, early, or re-raised.
+
 Players remember only a summary of earlier streets, so the result is an approximation, not an equilibrium. The
 best-response figure is a lower bound measured inside the same abstraction.
 

@@ -6,7 +6,8 @@
 // with the chance that each starting-hand class takes it. Chips and cards are simulated exactly; what is
 // abstracted is what a player remembers (an "infoset"):
 //   street, stack-to-pot ratio at the start of the street, who bet last on the previous street,
-//   the betting situation on this street, board texture, and hand strength / draw on this board.
+//   the betting situation on this street, board texture, and hand strength / draw on this board,
+//   and at full tables how strong the last preflop raiser's range is ("kind", from postKind() in index.html).
 // So a player forgets details of earlier streets (imperfect recall). That keeps the table small enough to embed
 // and lets it work at any stack depth, but CFR's convergence guarantee does not strictly apply.
 //
@@ -38,6 +39,7 @@ static const int NNODE = 18;           // 2 positions x 9 betting situations
 static const int CARDS[3] = {18 * 36, 9 * 36, 9 * 16};
 static const int BASE[3] = {0, NSTATE * NNODE * 18 * 36, NSTATE * NNODE * (18 * 36 + 9 * 36)};
 static const int NINFO = NSTATE * NNODE * (18 * 36 + 9 * 36 + 9 * 16);
+static const int NKIND = 4, NALL = NKIND * NINFO; // infoset = kind * NINFO + the rest; kind is 0 at smaller tables
 static const double SPR_CUT[5] = {1, 2.5, 6, 12, 30};
 static const double BET[3] = {0.33, 0.75, 1.5}, RAISE = 0.8, ALLIN = 0.66;
 static const double CUT_FT[11] = {0.25, 0.4, 0.5, 0.6, 0.7, 0.78, 0.85, 0.9, 0.94, 0.97, 0.99};
@@ -93,7 +95,7 @@ struct Board {
 // ---------------------------------------------------------------- the betting game. Player 0 = out of position.
 struct St {
   int street, pot, cur, minR, nr, last, prev; // pot = chips from earlier streets; last/prev = last aggressor (-1 none)
-  int stack[2], bet[2]; bool acted[2];
+  int stack[2], bet[2]; bool acted[2]; int kind;
 };
 static inline int sprBucket(const St& s) {
   double r = (double)min(s.stack[0] + s.bet[0], s.stack[1] + s.bet[1]) / s.pot; int k = 0;
@@ -114,7 +116,7 @@ static inline int situation(const St& s, int i) {
 }
 static inline int infoIndex(const St& s, int i, int sit, int card) {
   int st = sprBucket(s) * 3 + (s.prev + 1);
-  return BASE[s.street] + (st * NNODE + i * 9 + sit) * CARDS[s.street] + card;
+  return s.kind * NINFO + BASE[s.street] + (st * NNODE + i * 9 + sit) * CARDS[s.street] + card;
 }
 static inline int numActions(int sit) { return sit == 4 || sit == 6 || sit == 8 ? 2 : 4; }
 // Target of a bet/raise slot: at least the minimum raise, all-in once it takes 66% of what can still go in.
@@ -146,7 +148,7 @@ static inline int applySlot(St& s, int i, int sit, int a) {
 }
 
 // ---------------------------------------------------------------- flop starts
-struct Line { double contribBB, deadBB; int agg; }; // chips of each player / of folded players; agg = preflop aggressor or -1
+struct Line { double contribBB, deadBB; int agg, kind; }; // chips of each player / of folded players; agg = preflop aggressor or -1
 static vector<Line> LINES;
 static vector<float> LINEP[2][NC]; // [player][class][line]: chance to take the line
 static double START_MAX = 0;       // largest total chance of any two hands to reach the flop; scales the sampling
@@ -154,7 +156,7 @@ static void loadStarts(const char* f) {
   FILE* h = fopen(f, "r"); if (!h) { fprintf(stderr, "cannot read %s\n", f); exit(1); }
   int n; if (fscanf(h, "%d", &n) != 1) exit(1);
   for (int k = 0; k < n; k++) {
-    Line L; if (fscanf(h, "%lf %lf %d", &L.contribBB, &L.deadBB, &L.agg) != 3) exit(1);
+    Line L; if (fscanf(h, "%lf %lf %d %d", &L.contribBB, &L.deadBB, &L.agg, &L.kind) != 4) exit(1);
     for (int q = 0; q < 2; q++) for (int c = 0; c < NC; c++) { float x; if (fscanf(h, "%f", &x) != 1) exit(1); LINEP[q][c].push_back(x); }
     LINES.push_back(L);
   }
@@ -174,7 +176,7 @@ static bool sampleStart(Rng& r, const int* cls, double depth, St& s) {
       const Line& L = LINES[k];
       if (L.contribBB >= depth * 0.8) return false;
       int c = jsRound(L.contribBB * BBC), st = jsRound(depth * BBC) - c;
-      s = St{0, 2 * c + jsRound(L.deadBB * BBC), 0, BBC, 0, -1, L.agg, {st, st}, {0, 0}, {false, false}};
+      s = St{0, 2 * c + jsRound(L.deadBB * BBC), 0, BBC, 0, -1, L.agg, {st, st}, {0, 0}, {false, false}, L.kind};
       return true;
     }
   }
@@ -186,7 +188,7 @@ struct Deal { int bk[2][3]; int val[2]; };
 struct Solver {
   vector<float> reg, avg, brReg; vector<float> frozen;
   atomic<long long> deals{0}; atomic<bool> stop{false};
-  Solver() : reg(NINFO * 4LL, 0.f), avg(NINFO * 4LL, 0.f) {}
+  Solver() : reg(NALL * 4LL, 0.f), avg(NALL * 4LL, 0.f) {}
   static void match(const float* r, int A, double* s) {
     double t = 0; for (int a = 0; a < A; a++) { s[a] = r[a] > 0 ? r[a] : 0; t += s[a]; }
     for (int a = 0; a < A; a++) s[a] = t > 0 ? s[a] / t : 1.0 / A;
@@ -253,10 +255,11 @@ struct Solver {
   }
 };
 static int actionsOf(int ix) {
+  ix %= NINFO;
   int s = ix >= BASE[2] ? 2 : ix >= BASE[1] ? 1 : 0;
   return numActions((ix - BASE[s]) / CARDS[s] % NNODE % 9);
 }
-static const char MAGIC[8] = {'P', 'O', 'S', 'T', 'C', 'F', 'R', '1'};
+static const char MAGIC[8] = {'P', 'O', 'S', 'T', 'C', 'F', 'R', '2'};
 static void save(const Solver& S, const string& f) {
   string t = f + ".tmp"; FILE* h = fopen(t.c_str(), "wb"); if (!h) { fprintf(stderr, "cannot write %s\n", t.c_str()); exit(1); }
   long long d = S.deals; bool ok = fwrite(MAGIC, 1, 8, h) == 8 && fwrite(&d, 8, 1, h) == 1 && fwrite(S.avg.data(), 4, S.avg.size(), h) == S.avg.size() && fwrite(S.reg.data(), 4, S.reg.size(), h) == S.reg.size();
@@ -273,8 +276,8 @@ static const char* opt(int c, char** v, const char* k, const char* d) { for (int
 // Runs mode-1 learning for `sec` seconds, then measures the learned response for as long again.
 // Exploitability is a lower bound: the response lives in the same abstraction and has finite time to learn.
 static void bestResponse(Solver& S, double sec, int T, uint64_t seed) {
-  S.frozen.assign(NINFO * 4LL, 0.f); S.brReg.assign(NINFO * 4LL, 0.f);
-  for (int ix = 0; ix < NINFO; ix++) { double s[4]; int A = actionsOf(ix); S.average(ix, A, s); for (int a = 0; a < A; a++) S.frozen[ix * 4LL + a] = (float)s[a]; }
+  S.frozen.assign(NALL * 4LL, 0.f); S.brReg.assign(NALL * 4LL, 0.f);
+  for (int ix = 0; ix < NALL; ix++) { double s[4]; int A = actionsOf(ix); S.average(ix, A, s); for (int a = 0; a < A; a++) S.frozen[ix * 4LL + a] = (float)s[a]; }
   for (int phase = 0; phase < 2; phase++) {
     S.stop = false; vector<thread> th; vector<double> sum(T); vector<long long> n(T);
     for (int t = 0; t < T; t++) th.emplace_back([&, t] { S.worker(seed + 1000 * (phase + 1) + t, 1, &sum[t], &n[t]); });
@@ -298,15 +301,15 @@ static int cmdSolve(int c, char** v) {
     if (el() >= nextLog) {
       nextLog += every;
       // How much the average strategy still moves between checkpoints, weighted by how often each spot comes up.
-      double mv = 0, tw = 0; vector<float> now(NINFO * 4LL);
-      for (int ix = 0; ix < NINFO; ix++) { double s[4], w = 0; int A = actionsOf(ix); S.average(ix, A, s); for (int a = 0; a < A; a++) { w += S.avg[ix * 4LL + a]; now[ix * 4LL + a] = (float)s[a]; }
+      double mv = 0, tw = 0; vector<float> now(NALL * 4LL);
+      for (int ix = 0; ix < NALL; ix++) { double s[4], w = 0; int A = actionsOf(ix); S.average(ix, A, s); for (int a = 0; a < A; a++) { w += S.avg[ix * 4LL + a]; now[ix * 4LL + a] = (float)s[a]; }
         if (!prev.empty()) { double q = 0; for (int a = 0; a < A; a++) q += fabs(s[a] - prev[ix * 4LL + a]); mv += w * q / 2; } tw += w; }
       printf("[%.0fs] deals=%lld%s\n", el(), (long long)S.deals, prev.empty() ? "" : (" strategy change " + to_string(100 * mv / tw) + "%").c_str());
       prev.swap(now); fflush(stdout); save(S, out);
     }
   }
   S.stop = true; for (auto& x : th) x.join();
-  save(S, out); printf("done: %.0fs deals=%lld infosets=%d\n", el(), (long long)S.deals, NINFO);
+  save(S, out); printf("done: %.0fs deals=%lld infosets=%d\n", el(), (long long)S.deals, NALL);
   if (brs > 0) bestResponse(S, brs, T, seed);
   return 0;
 }
@@ -314,14 +317,14 @@ static int cmdDump(int c, char** v) {
   if (c < 4) return 2;
   Solver S; if (!loadFile(S, v[2])) { fprintf(stderr, "cannot load %s\n", v[2]); return 1; }
   FILE* h = fopen(v[3], "w"); if (!h) return 1;
-  for (int ix = 0; ix < NINFO; ix++) {
+  for (int ix = 0; ix < NALL; ix++) {
     int A = actionsOf(ix); double w = 0, s[4] = {0}; for (int a = 0; a < A; a++) w += S.avg[ix * 4LL + a];
     if (w <= 0) continue; S.average(ix, A, s);
     fprintf(h, "%d %.6g %.4f %.4f %.4f %.4f\n", ix, w, s[0], s[1], s[2], s[3]);
   }
   fclose(h); return 0;
 }
-// "H pot stack agg btnCards bbCards board" then "N player index slot targetOrMinus1" per decision.
+// "H pot stack agg kind btnCards bbCards board" then "N player index slot targetOrMinus1" per decision.
 static int cmdWalk(int c, char** v) {
   if (c < 5) return 2;
   loadStarts(v[2]); int n = atoi(v[3]); Rng r(strtoull(v[4], 0, 10)); int dk[52]; for (int i = 0; i < 52; i++) dk[i] = i; Board B;
@@ -329,7 +332,7 @@ static int cmdWalk(int c, char** v) {
     for (int k = 0; k < 9; k++) swap(dk[k], dk[k + r.below(52 - k)]);
     int cls[2] = {classOf(dk[5], dk[6]), classOf(dk[7], dk[8])}; St s; if (!sampleStart(r, cls, sampleDepth(r), s)) continue;
     n--; B.init(dk);
-    printf("H %d %d %d %d %d %d %d", s.pot, s.stack[0], s.prev, dk[5], dk[6], dk[7], dk[8]); for (int k = 0; k < 5; k++) printf(" %d", dk[k]); puts("");
+    printf("H %d %d %d %d %d %d %d %d", s.pot, s.stack[0], s.prev, s.kind, dk[5], dk[6], dk[7], dk[8]); for (int k = 0; k < 5; k++) printf(" %d", dk[k]); puts("");
     for (int i = 0; i >= 0;) {
       int sit = situation(s, i), A = numActions(sit), a = r.below(A), to = a >= 1 && !(sit && a == 1) ? slotTo(s, i, sit, a) : -1;
       if (sit && a == 0 && r.unif() < 0.8) a = 1, to = -1; // mostly keep going

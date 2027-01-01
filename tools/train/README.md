@@ -51,9 +51,9 @@ node eval.js out/eval.json --params out/tune/params.json
 node --test test/*.test.js
 ```
 
-## Heads-up postflop (experimental)
+## Two-player postflop
 
-`post.js` learns heads-up play from the flop on by self-play (external-sampling MCCFR, `cfr/postcfr.cpp`), starting
+`post.js` learns two-player play from the flop on by self-play (external-sampling MCCFR, `cfr/postcfr.cpp`), starting
 from the ranges of the embedded preflop tables. A CFR run is not steered by results against particular bots, which is
 what pushed bluffs out of `STRONG_PARAMS`.
 
@@ -66,6 +66,11 @@ The run leaves the working tree alone. It writes `out/post/index.trained.html` (
 `POST_DATA`) and `out/post/REPORT.md`: how much a best response still wins, results against the current CPU, the
 Standard CPU and two crude opponents (one that always bets, one that never folds), and self-play frequencies.
 To adopt a result, run `node post.js embed out/post/table.txt ../../index.html ../../index.html`.
+
+`--players 6` (for `run` and `embed`) trains the pots of a six-player table where all but two players folded before
+the flop, and uses `POST_DATA_MULTI`; the app plays it at every table of three or more players. Dead blinds count
+towards the pot. Donk bets are capped at `STRONG_PARAMS.leadP`, so the strategy still learns to answer them.
+Pots with three or more players on the flop stay with the rules.
 
 Players remember only a summary of earlier streets, so the result is an approximation, not an equilibrium. The
 best-response figure is a lower bound measured inside the same abstraction.

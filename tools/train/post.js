@@ -195,7 +195,7 @@ async function run(outDir) {
     const file = f('index.trained.html'), pairs = +opt('--pairs', 12000), CH = 100;
     const jobs = [];
     for (const bb of [100, 40]) for (const rival of Object.keys(RIVALS)) for (const who of ['trained', 'current']) if (who !== rival) jobs.push({ who, rival, bb, np });
-    if (np > 2) for (const n of [3, 8]) if (n !== np) jobs.push({ who: 'trained', rival: 'current', bb: 100, np: n }); // the table also serves other sizes
+    if (np > 2 && np !== 3) jobs.push({ who: 'trained', rival: 'current', bb: 100, np: 3 }); // the table also serves smaller sizes
     const tasks = [];
     jobs.forEach((j, ji) => { for (let k = 0; k < pairs; k += CH) tasks.push({ ji, a: { file, ...j, seed0: 424242 + k * 7919 + j.bb, count: Math.min(CH, pairs - k) } }); });
     const res = await pool().runTasks(__filename, 'evalChunk', tasks.map((t) => t.a), threads);

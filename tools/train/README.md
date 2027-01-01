@@ -68,9 +68,9 @@ Standard CPU and two crude opponents (one that always bets, one that never folds
 To adopt a result, run `node post.js embed out/post/table.txt ../../index.html ../../index.html`.
 
 `--players 6` (for `run` and `embed`) trains the pots of a six-player table where all but two players folded before
-the flop, and uses `POST_DATA_MULTI`; the app plays it at every table of three or more players. Dead blinds count
-towards the pot. Donk bets are capped at `STRONG_PARAMS.leadP`, so the strategy still learns to answer them.
-Pots with three or more players on the flop stay with the rules.
+the flop, and uses `POST_DATA_MULTI`; the app plays it at tables of three to six players (`POST_MULTI_MAX`; at eight
+it did not beat the rules). Dead blinds count towards the pot. Donk bets are capped at
+`STRONG_PARAMS.leadP`, so the strategy still learns to answer them. Pots with three or more players on the flop stay with the rules.
 
 Players remember only a summary of earlier streets, so the result is an approximation, not an equilibrium. The
 best-response figure is a lower bound measured inside the same abstraction.

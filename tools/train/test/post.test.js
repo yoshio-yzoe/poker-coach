@@ -63,3 +63,18 @@ test('packed strategies decode and drive a heads-up hand', () => {
   }
   assert.ok(used > 100, `table used ${used} times`);
 });
+
+test('the multi table plays two-player pots at 3 to 6 players only', () => {
+  const E = load(), P = E.run('STRONG_PARAMS'), seat = { lvl: 'strong', params: P, pf: true, post: true };
+  for (const np of [3, 6, 7, 8]) {
+    let used = 0;
+    for (let h = 0; h < 150; h++) {
+      const { net, S } = playHand(E, { np, btn: h % np, deckSeed: h, playSeed: h + 1, seats: Array(np).fill(seat), reader: () => 0 });
+      assert.strictEqual(net.reduce((a, b) => a + b, 0), 0);
+      const n = S.bl.filter((b) => b.s > 0 && b.w === 'cfr').length;
+      if (n) assert.strictEqual(S.st[0].a.filter((a) => a.t === 'f').length, np - 2);
+      used += n;
+    }
+    assert.ok(np <= 6 ? used > 20 : used === 0, `${np} players: table used ${used} times`);
+  }
+});

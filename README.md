@@ -38,10 +38,10 @@
 
 ### Botについて
 
-「標準」はルールベースのBotです。「強い」は、プリフロップに人数ごと（2〜8人）にCFRで解いたレンジ表を使い、フロップ以降は、2人のテーブルと、3〜6人のテーブルでプリフロップに2人まで絞られたハンドでは自己対戦（CFR）で学習した表を、それ以外では自己対戦で調整したルールベースの判断を使います。どちらも厳密なGTOではありません（オープンソースのソルバーは AGPL で、ヘッズアップのポストフロップ専用かつ計算が重いため組み込んでいません）。
+「標準」はルールベースのBotです。「強い」は、プリフロップに人数ごと（2〜8人）にCFRで解いたレンジ表を使い、フロップ以降は、2人のテーブルと、3〜8人のテーブルでプリフロップに2人まで絞られたハンドでは自己対戦（CFR）で学習した表（2人用・3〜6人用・7〜8人用）を、それ以外では自己対戦で調整したルールベースの判断を使います。どちらも厳密なGTOではありません（オープンソースのソルバーは AGPL で、ヘッズアップのポストフロップ専用かつ計算が重いため組み込んでいません）。
 
 - 「標準」はプリフロップのハンド評価に Chen 式を使います。「強い」は解いたレンジ表に従って混合戦略でプレイします。表にない展開（解いた木にないアクションや、ほとんど起きないので収録していないライン）になったハンドでは、エクイティから作ったハンド順位とポジション別のオープンレンジに戻ります。レンジ表は100bbで解いたものなので、使うのは有効スタックが70〜150bbのときだけです。それ以外の深さでも同じ判断に戻ります。
-- 「強い」がルールベースで打つフロップ以降（3人以上がフロップを見たハンドと、7人以上のテーブル）は、ベットが大きく、マルチウェイではブラフをしません。Bot同士の対戦で調整したため、コールの多い相手から大きく取る方向に偏っています。
+- 「強い」がルールベースで打つフロップ以降（主に、3人以上がフロップを見たハンド）は、ベットが大きく、マルチウェイではブラフをしません。Bot同士の対戦で調整したため、コールの多い相手から大きく取る方向に偏っています。
 - あなたのレンジは、アクションごとに重み付けで絞り込みます。
 - エクイティはモンテカルロ法で計算します。
 
@@ -95,10 +95,10 @@ A browser-based practice app for no-limit hold'em. Play against bots at a 2- to 
 
 ### About the bot
 
-"Standard" is a rule-based bot. "Strong" plays preflop from range tables solved with CFR for each table size (2-8 players), and postflop from tables learned by CFR self-play in heads-up games and in hands at 3-6 player tables where only two players see the flop. Everywhere else it uses rule-based logic tuned by self-play. Neither is exact GTO. (Open-source solvers are AGPL-licensed, heads-up postflop only and too slow to embed here.)
+"Standard" is a rule-based bot. "Strong" plays preflop from range tables solved with CFR for each table size (2-8 players), and postflop from tables learned by CFR self-play in heads-up games and in hands at 3-8 player tables where only two players see the flop (separate tables for heads-up, 3-6 and 7-8 players). Everywhere else it uses rule-based logic tuned by self-play. Neither is exact GTO. (Open-source solvers are AGPL-licensed, heads-up postflop only and too slow to embed here.)
 
 - "Standard" ranks preflop hands with the Chen formula. "Strong" plays mixed strategies from the solved tables. When a hand leaves the tables (an action the solved tree does not have, or a line too rare to be stored), it falls back to a ranking built from equity and positional opening ranges. The tables were solved at 100bb, so they are only used while the effective stack is 70-150bb; at other depths it uses the same fallback.
-- Where "Strong" plays postflop by rules (three or more players on the flop, or a table of seven or more), it bets big and does not bluff multiway. It was tuned in bot-vs-bot play, so it leans toward extracting value from opponents who call too much.
+- Where "Strong" plays postflop by rules (mainly hands where three or more players see the flop), it bets big and does not bluff multiway. It was tuned in bot-vs-bot play, so it leans toward extracting value from opponents who call too much.
 - Your range is narrowed by reweighting hands after each of your actions.
 - Equity is computed by Monte Carlo simulation.
 

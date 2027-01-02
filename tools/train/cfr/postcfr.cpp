@@ -19,6 +19,9 @@
 //         [--lead-cap x]   bet into the previous street's aggressor at most this often (default 1 = no limit)
 //         out.bin: header + average-strategy sums + regrets; rewritten at every log line, so a stopped run is usable
 //   dump  <out.bin> <table.txt>     one line per visited infoset: index weight p0 p1 p2 p3
+//   realize <starts.txt> <out.bin> <seconds> <file> [--threads T]   how much of its all-in equity each hand class wins
+//         on each preflop line when both play the learned strategy; input for `pfcfr solve --line-realization`.
+//         Needs starts.txt with depth ranges; rows start with the number of the line's range
 //   walk  <starts.txt> <count> <seed>   random playouts for the parity test
 //
 // Build: clang++ -std=c++17 -O3 -mcpu=native -pthread postcfr.cpp -o bin/postcfr
@@ -148,32 +151,46 @@ static inline int applySlot(St& s, int i, int sit, int a) {
 }
 
 // ---------------------------------------------------------------- flop starts
-struct Line { double contribBB, deadBB; int agg, kind; }; // chips of each player / of folded players; agg = preflop aggressor or -1
+struct Line { double contribBB, deadBB; int agg, kind, group; }; // chips of each player / of folded players; agg = preflop aggressor or -1
 static vector<Line> LINES;
 static vector<float> LINEP[2][NC]; // [player][class][line]: chance to take the line
+static vector<pair<double, double>> GROUPS; // depth range (bb) of each set of lines; empty = one set for every depth
 static double START_MAX = 0;       // largest total chance of any two hands to reach the flop; scales the sampling
 static void loadStarts(const char* f) {
   FILE* h = fopen(f, "r"); if (!h) { fprintf(stderr, "cannot read %s\n", f); exit(1); }
-  int n; if (fscanf(h, "%d", &n) != 1) exit(1);
+  // "n", or "n g" followed by g depth ranges; then every line also names its range.
+  char head[64]; int n = 0, g = 0; if (!fgets(head, sizeof head, h) || sscanf(head, "%d %d", &n, &g) < 1) exit(1);
+  for (int k = 0; k < g; k++) { double lo, hi; if (fscanf(h, "%lf %lf", &lo, &hi) != 2) exit(1); GROUPS.push_back({lo, hi}); }
   for (int k = 0; k < n; k++) {
     Line L; if (fscanf(h, "%lf %lf %d %d", &L.contribBB, &L.deadBB, &L.agg, &L.kind) != 4) exit(1);
+    L.group = 0; if (g && (fscanf(h, "%d", &L.group) != 1 || L.group < 0 || L.group >= g)) exit(1);
     for (int q = 0; q < 2; q++) for (int c = 0; c < NC; c++) { float x; if (fscanf(h, "%f", &x) != 1) exit(1); LINEP[q][c].push_back(x); }
     LINES.push_back(L);
   }
   fclose(h);
   for (int a = 0; a < NC; a++) for (int b = 0; b < NC; b++) {
-    double t = 0; for (int k = 0; k < n; k++) t += (double)LINEP[0][a][k] * LINEP[1][b][k];
-    START_MAX = max(START_MAX, t);
+    vector<double> t(max(1, g), 0.0); for (int k = 0; k < n; k++) t[LINES[k].group] += (double)LINEP[0][a][k] * LINEP[1][b][k];
+    for (double x : t) START_MAX = max(START_MAX, x);
   }
 }
-static double sampleDepth(Rng& r) { return r.unif() < 0.5 ? 100 : 20 * pow(10, r.unif()); } // bb; half at 100, rest 20-200
+// With depth ranges: log-uniform over all of them (they are adjacent), and `group` gets the one it falls in.
+static double sampleDepth(Rng& r, int& group) {
+  group = 0;
+  if (!GROUPS.empty()) {
+    double lo = GROUPS.front().first, d = lo * pow(GROUPS.back().second / lo, r.unif());
+    while (group + 1 < (int)GROUPS.size() && d >= GROUPS[group].second) group++;
+    return d;
+  }
+  return r.unif() < 0.5 ? 100 : 20 * pow(10, r.unif()); // bb; half at 100, rest 20-200
+}
 // Picks a preflop line for the two hands; false when the hand ends (or is all-in) before the flop.
-static bool sampleStart(Rng& r, const int* cls, double depth, St& s) {
+static bool sampleStart(Rng& r, const int* cls, double depth, int group, St& s, int* line = nullptr) {
   double x = r.unif() * START_MAX; const float *pa = LINEP[0][cls[0]].data(), *pb = LINEP[1][cls[1]].data();
   for (size_t k = 0; k < LINES.size(); k++) {
+    if (LINES[k].group != group) continue;
     x -= (double)pa[k] * pb[k];
     if (x < 0) {
-      const Line& L = LINES[k];
+      const Line& L = LINES[k]; if (line) *line = (int)k;
       if (L.contribBB >= depth * 0.8) return false;
       int c = jsRound(L.contribBB * BBC), st = jsRound(depth * BBC) - c;
       s = St{0, 2 * c + jsRound(L.deadBB * BBC), 0, BBC, 0, -1, L.agg, {st, st}, {0, 0}, {false, false}, L.kind};
@@ -240,8 +257,8 @@ struct Solver {
       for (int t = 0; t < 256; t++) {
         for (int k = 5; k < 9; k++) swap(dk[k], dk[k + rng.below(52 - k)]);
         int cls[2] = {classOf(dk[5], dk[6]), classOf(dk[7], dk[8])}; St s;
-        double depth = mode ? 100 : sampleDepth(rng);
-        if (!sampleStart(rng, cls, depth, s)) { cnt++; continue; }
+        int group = 0; double depth = mode && GROUPS.empty() ? 100 : sampleDepth(rng, group);
+        if (!sampleStart(rng, cls, depth, group, s)) { cnt++; continue; }
         Deal d; for (int q = 0; q < 2; q++) for (int k = 0; k < 3; k++) d.bk[q][k] = B.bucket(k, dk[5 + 2 * q], dk[6 + 2 * q], &d.val[q]);
         for (int p = 0; p < 2; p++) sum += go(s, 0, p, d, rng, w, s.stack[p], mode) - (mode ? s.pot / 2.0 : 0);
         cnt++;
@@ -283,7 +300,7 @@ static void bestResponse(Solver& S, double sec, int T, uint64_t seed) {
     for (int t = 0; t < T; t++) th.emplace_back([&, t] { S.worker(seed + 1000 * (phase + 1) + t, 1, &sum[t], &n[t]); });
     this_thread::sleep_for(chrono::duration<double>(sec)); S.stop = true; for (auto& x : th) x.join();
     double a = 0; long long m = 0; for (int t = 0; t < T; t++) { a += sum[t]; m += n[t]; }
-    if (phase) printf("best response wins at least %.1f bb/100 (100bb, average of both positions, %lld deals)\n", a / m / 2 / BBC * 100 * START_MAX, m); // per 100 deals of two hands, whether or not they reach the flop
+    if (phase) printf("best response wins at least %.1f bb/100 (%s, average of both positions, %lld deals)\n", a / m / 2 / BBC * 100 * START_MAX, GROUPS.empty() ? "100bb" : "all trained depths", m); // per 100 deals of two hands, whether or not they reach the flop
   }
 }
 
@@ -324,13 +341,57 @@ static int cmdDump(int c, char** v) {
   }
   fclose(h); return 0;
 }
+// Share of the flop pot won / all-in equity, by line, position and class. The equity uses the same runout as the
+// play, so both sums see the same luck. Classes that rarely take a line are pulled towards the line's average.
+static const double SHRINK = 2000;
+static int cmdRealize(int c, char** v) {
+  if (c < 6) return 2;
+  loadStarts(v[2]); if (GROUPS.empty()) { fprintf(stderr, "realize needs depth ranges\n"); return 1; }
+  Solver S; if (!loadFile(S, v[3])) { fprintf(stderr, "cannot load %s\n", v[3]); return 1; }
+  double sec = atof(v[4]); int T = atoi(opt(c, v, "--threads", "8"));
+  size_t cells = LINES.size() * 2 * NC; vector<vector<double>> sh(T, vector<double>(cells, 0)), eq = sh, cnt = sh;
+  vector<thread> th; atomic<bool> stop{false};
+  for (int t = 0; t < T; t++) th.emplace_back([&, t] {
+    Rng r(777 + t); int dk[52]; for (int i = 0; i < 52; i++) dk[i] = i; Board B;
+    while (!stop) {
+      for (int k = 0; k < 5; k++) swap(dk[k], dk[k + r.below(52 - k)]);
+      B.init(dk);
+      for (int n = 0; n < 256; n++) {
+        for (int k = 5; k < 9; k++) swap(dk[k], dk[k + r.below(52 - k)]);
+        int cls[2] = {classOf(dk[5], dk[6]), classOf(dk[7], dk[8])}, group, line; St s; double depth = sampleDepth(r, group);
+        if (!sampleStart(r, cls, depth, group, s, &line)) continue;
+        Deal d; for (int q = 0; q < 2; q++) for (int k = 0; k < 3; k++) d.bk[q][k] = B.bucket(k, dk[5 + 2 * q], dk[6 + 2 * q], &d.val[q]);
+        int pot = s.pot, st0 = s.stack[0], i = 0, who = 0, code = 0;
+        while (true) {
+          int sit = situation(s, i), A = numActions(sit); double g[4]; S.average(infoIndex(s, i, sit, d.bk[i][s.street]), A, g);
+          double x = r.unif(); int a = 0; for (; a < A - 1; a++) { x -= g[a]; if (x < 0) break; }
+          who = i; code = applySlot(s, i, sit, a); if (code < 0) break; i = code;
+        }
+        double u = (Solver::payoff(s, 0, code, who, d) - (st0 - s.stack[0])) / pot, e = d.val[0] > d.val[1] ? 1 : d.val[0] == d.val[1] ? 0.5 : 0;
+        for (int q = 0; q < 2; q++) { size_t ix = (line * 2 + q) * NC + cls[q]; sh[t][ix] += q ? 1 - u : u; eq[t][ix] += q ? 1 - e : e; cnt[t][ix]++; }
+      }
+    }
+  });
+  this_thread::sleep_for(chrono::duration<double>(sec)); stop = true; for (auto& x : th) x.join();
+  for (int t = 1; t < T; t++) for (size_t k = 0; k < cells; k++) { sh[0][k] += sh[t][k]; eq[0][k] += eq[t][k]; cnt[0][k] += cnt[t][k]; }
+  FILE* h = fopen(v[5], "w"); if (!h) return 1;
+  for (size_t l = 0; l < LINES.size(); l++) for (int q = 0; q < 2; q++) {
+    double a = 0, b = 0, n = 0; size_t o = (l * 2 + q) * NC; for (int k = 0; k < NC; k++) { a += sh[0][o + k]; b += eq[0][o + k]; n += cnt[0][o + k]; }
+    double R = n > SHRINK && b > 0 ? a / b : 1, me = n > 0 ? b / n : 0.5;
+    fprintf(h, "%d %g %d %d", LINES[l].group, LINES[l].contribBB, LINES[l].agg, q);
+    for (int k = 0; k < NC; k++) fprintf(h, " %.4f", max(0.02, (sh[0][o + k] + SHRINK * R * me) / (eq[0][o + k] + SHRINK * me)));
+    fprintf(h, "\n");
+    printf("range %d, %g bb each, last raiser %s, %s: %.3f of its equity (%.0f hands)\n", LINES[l].group, LINES[l].contribBB, LINES[l].agg < 0 ? "none" : LINES[l].agg ? "IP" : "OOP", q ? "IP" : "OOP", R, n);
+  }
+  fclose(h); return 0;
+}
 // "H pot stack agg kind btnCards bbCards board" then "N player index slot targetOrMinus1" per decision.
 static int cmdWalk(int c, char** v) {
   if (c < 5) return 2;
   loadStarts(v[2]); int n = atoi(v[3]); Rng r(strtoull(v[4], 0, 10)); int dk[52]; for (int i = 0; i < 52; i++) dk[i] = i; Board B;
   while (n > 0) {
     for (int k = 0; k < 9; k++) swap(dk[k], dk[k + r.below(52 - k)]);
-    int cls[2] = {classOf(dk[5], dk[6]), classOf(dk[7], dk[8])}; St s; if (!sampleStart(r, cls, sampleDepth(r), s)) continue;
+    int cls[2] = {classOf(dk[5], dk[6]), classOf(dk[7], dk[8])}; St s; int group; double depth = sampleDepth(r, group); if (!sampleStart(r, cls, depth, group, s)) continue;
     n--; B.init(dk);
     printf("H %d %d %d %d %d %d %d %d", s.pot, s.stack[0], s.prev, s.kind, dk[5], dk[6], dk[7], dk[8]); for (int k = 0; k < 5; k++) printf(" %d", dk[k]); puts("");
     for (int i = 0; i >= 0;) {
@@ -343,7 +404,7 @@ static int cmdWalk(int c, char** v) {
   return 0;
 }
 int main(int c, char** v) {
-  string m = c > 1 ? v[1] : ""; int r = m == "solve" ? cmdSolve(c, v) : m == "dump" ? cmdDump(c, v) : m == "walk" ? cmdWalk(c, v) : 2;
+  string m = c > 1 ? v[1] : ""; int r = m == "solve" ? cmdSolve(c, v) : m == "realize" ? cmdRealize(c, v) : m == "dump" ? cmdDump(c, v) : m == "walk" ? cmdWalk(c, v) : 2;
   if (r == 2) fprintf(stderr, "usage: see the top of postcfr.cpp\n");
   return r;
 }

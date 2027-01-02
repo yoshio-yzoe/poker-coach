@@ -25,8 +25,9 @@ const EVAL_SHARE = 0.12, BR_SECONDS = 300, DEF_MAX_KB = 300, MIN_LINE = 1e-5; //
 // takes the line; the folded players' share is an average over their hands (it ignores card removal).
 const COMBOS = Array.from({ length: NC }, (_, c) => { const a = Math.floor(c / 13), b = c % 13; return a === b ? 6 : a > b ? 4 : 12; });
 const meanOf = (r) => r.reduce((t, x, c) => t + x * COMBOS[c], 0) / 1326;
-function startLines(np = 2) {
-  const E = load();
+function startLines(np = 2, { html, bb } = {}) {
+  const E = load({ html });
+  if (bb) E.run(`SET.startBB=${bb}`);
   E.run(`updRange=function(){};HOOK.human=-1;SET.np=${np};G.btn=0;startHand();S.p.forEach(p=>p.W=[]);`);
   const out = [];
   const walk = (reach) => {
@@ -103,7 +104,7 @@ function encode(rows, maxKb) {
 const readTable = (f) => fs.readFileSync(f, 'utf8').trim().split('\n').map((l) => l.split(' ').map(Number));
 function embedInto(html, data, np = 2) {
   const max = +/const POST_MULTI_MAX=(\d+)/.exec(html)[1];
-  const m = np === 2 ? 'POST_DATA' : np <= max ? 'POST_DATA_MULTI' : 'POST_DATA_FULL', re = new RegExp(`/\\*<${m}>\\*/[\\s\\S]*?/\\*</${m}>\\*/`);
+  const m = np === 'shallow' ? 'POST_DATA_SHALLOW' : np === 2 ? 'POST_DATA' : np <= max ? 'POST_DATA_MULTI' : 'POST_DATA_FULL', re = new RegExp(`/\\*<${m}>\\*/[\\s\\S]*?/\\*</${m}>\\*/`);
   if (!re.test(html)) throw new Error(`marker ${m} not found`);
   return html.replace(re, () => `/*<${m}>*/'${data}'/*</${m}>*/`);
 }
@@ -230,4 +231,4 @@ if (require.main === module) {
   else if (args[0] === 'embed' && args[3]) { const e = encode(readTable(args[1]), +opt('--max-kb', DEF_MAX_KB)); fs.writeFileSync(args[3], embedInto(fs.readFileSync(args[2], 'utf8'), e.data, sizes().pop())); console.log(`${e.kept} spots, ${(e.data.length / 1024).toFixed(0)} KB`); }
   else usage();
 }
-module.exports = { evalChunk, freqChunk, encode, split, startLines, writeStarts, embedInto, BIN };
+module.exports = { RIVALS, RIVAL_RULE, evalChunk, freqChunk, encode, split, startLines, writeStarts, readTable, embedInto, BIN };

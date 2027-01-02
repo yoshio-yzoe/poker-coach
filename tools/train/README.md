@@ -78,6 +78,25 @@ preflop raiser's range is (`postKind()`): late or blind raise, middle, early, or
 Players remember only a summary of earlier streets, so the result is an approximation, not an equilibrium. The
 best-response figure is a lower bound measured inside the same abstraction.
 
+## Heads-up below 70bb
+
+The preflop tables above were solved at 100bb and are played at 70-150bb. `shallow.js` trains what the app plays
+heads-up below that: `PF_SHALLOW`, one preflop table per depth (3 to 55bb, the nearest one is played), and
+`POST_DATA_SHALLOW`, one postflop table learned from the ranges of those preflop tables. While both are empty, the app
+uses the rules before the flop and the 100bb table after it.
+
+```sh
+node shallow.js preflop out/shallow                    # about 15 minutes: writes out/shallow/index.preflop.html
+node shallow.js postflop out/shallow --until 06:00     # writes out/shallow/index.trained.html
+node depth.js eval out/shallow/eval.json --file out/shallow/index.trained.html --who new --rivals old,std,shove-all
+node depth.js profile --file out/shallow/index.trained.html
+```
+
+In these trees the button can also shove first in, and a player can shove over any raise. What a flop is worth is not taken
+from `calibrate.js` but measured with the postflop solver (`postcfr realize`), per preflop line and hand class, and
+the two are solved in turns. `depth.js` plays "new" against "old", the same build without the shallow tables, with
+equal stacks at each depth. Neither script changes `index.html`.
+
 ## Keeping the solver and the app in sync
 
 The abstract preflop tree is defined twice: `options()`/`apply()` in `cfr/pfcfr.cpp` and `pfOptions()`/`act()`

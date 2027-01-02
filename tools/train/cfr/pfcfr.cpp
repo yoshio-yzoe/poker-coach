@@ -10,7 +10,9 @@
 //   eqgen  <cacheDir> [samples2] [samples3]          build 2- and 3-way class equity tables
 //   solve  <cacheDir> <n> <seconds> <out.json> [--threads T] [--realization R.json] [--check-after-flop]
 //          [--tau x] [--tau-dev x] [--seed s] [--log-every sec]
-//   tree   <n>                                       dump the abstract tree (key, actions, sizes)
+//          [--line-realization file]                from `postcfr realize`, used with --stack-bb
+//          [--stack-bb D] [--open-bb X] [--all]     heads-up only: a D bb stack, with shoves at every level; --all writes every spot
+//   tree   <n> [stackBB]                                       dump the abstract tree (key, actions, sizes)
 //   evaldump <count> <seed>                          random hands and their evaluator values (for tests)
 //
 // Build: clang++ -std=c++17 -O3 -mcpu=native -pthread pfcfr.cpp -o pfcfr
@@ -36,7 +38,12 @@
 using namespace std;
 
 // ---------------------------------------------------------------- constants shared with index.html
-static const int SB = 1, BB = 2, STACK = 200;       // chips, 1 chip = 0.5bb
+static const int SB = 1, BB = 2;                    // chips, 1 chip = 0.5bb
+static int STACK = 200;                             // --stack-bb; 100bb unless a shallow table is solved
+// Heads-up below 100bb: the button may also shove first in or over a limp, and every re-raise has a shove next to
+// the normal size. OPEN_BB is the button's raise size. Mirrored by pfShallowOptions() in index.html.
+static bool SHALLOW = false;
+static double OPEN_BB = 2.5;
 static const int LIMP_ALL_MAX = 6;                  // PF_LIMP_ALL_MAX
 static const double COMMIT = 0.45;                  // PF_COMMIT
 static const int MAXP = 8;
@@ -200,6 +207,23 @@ static void equityOf(const int* cls, int k, double* e, const int* cards = nullpt
 // R[k][pos][agg]: k = players at the flop (0: two, 1: three, 2: four+), pos 0 OOP / 1 middle / 2 IP,
 // agg 1 if this player made the last preflop raise.
 static double RZ[3][3][2];
+// Shallow tables: per flop line and hand class, measured by `postcfr realize`. A line is its chips per player and
+// its last raiser (0 OOP, 1 IP, -1 limped); rows are "stackBB contribBB agg position" and then 169 factors.
+struct LineR { int contrib, agg; vector<double> r[2]; };
+static vector<LineR> LINE_R;
+static void loadLineRealization(const string& path) {
+  ifstream f(path); if (!f) { fprintf(stderr, "cannot read %s\n", path.c_str()); exit(1); }
+  double d, contrib; int agg, pos;
+  while (f >> d >> contrib >> agg >> pos) {
+    vector<double> v(NC); for (double& x : v) f >> x;
+    if (!f || pos < 0 || pos > 1) { fprintf(stderr, "bad realization file %s\n", path.c_str()); exit(1); }
+    if (fabs(d * BB - STACK) > 1e-6) continue;
+    int c = (int)lround(contrib * BB); LineR* L = nullptr;
+    for (auto& x : LINE_R) if (x.contrib == c && x.agg == agg) L = &x;
+    if (!L) { LINE_R.push_back({c, agg, {}}); L = &LINE_R.back(); }
+    L->r[pos] = v;
+  }
+}
 static void defaultRealization(bool checkAfterFlop) {
   for (int k = 0; k < 3; k++) for (int p = 0; p < 3; p++) for (int a = 0; a < 2; a++)
     RZ[k][p][a] = checkAfterFlop ? 1.0 : (p == 2 ? 1.08 : p == 0 ? 0.9 : 1.0) * (a ? 1.04 : 1.0);
@@ -233,6 +257,7 @@ struct Node {
   int kind = -1;            // 0 fold, 1 all-in showdown, 2 see flop
   int winner = -1, pot = 0, nLive = 0, agg = -1;
   int contrib[MAXP];
+  int lineR = -1;           // index into LINE_R
   int live[MAXP];           // live players in postflop action order
   int posCls[MAXP];         // per live slot: 0 OOP, 1 middle, 2 IP
   string key;
@@ -277,8 +302,9 @@ static vector<Act> options(const GState& s, int i) {
     else {
       add('f', 0);
       if (s.n <= LIMP_ALL_MAX || i == sbSeat(s)) add('c', 0);
-      add('r', size((s.n > 2 && i == sbSeat(s) ? 3 : 2.5) * BB + limpers * BB));
+      add('r', size((s.n > 2 && i == sbSeat(s) ? 3 : OPEN_BB) * BB + limpers * BB));
     }
+    if (SHALLOW) add('a', maxTo);
   } else if (L < 4) {
     add('f', 0);
     if (L == 1 || s.vol[i]) add('c', 0);
@@ -287,7 +313,7 @@ static vector<Act> options(const GState& s, int i) {
       for (int j = 0; j < s.n; j++) if (j != i && j != s.agg && !s.folded[j] && s.bet[j] == s.cur) callers++;
       add('r', size(s.cur * ((inPos(s, i) ? 3 : 4) + callers)));
     } else if (L == 2) add('r', size(s.cur * 2.3));
-    if (L >= 2) add('a', maxTo);
+    if (L >= 2 || SHALLOW) add('a', maxTo);
   } else { add('f', 0); add('c', 0); }
   return o;
 }
@@ -345,6 +371,10 @@ static int build(Tree& T, GState s, int actor, const string& key, int code) {
     nd.nLive = (int)live.size();
     for (int k = 0; k < nd.nLive; k++) { nd.live[k] = live[k]; nd.posCls[k] = k == 0 ? 0 : k == nd.nLive - 1 ? 2 : 1; }
     nd.agg = s.agg;
+    if (SHALLOW && nd.kind == 2) for (size_t k = 0; k < LINE_R.size(); k++) {
+      const LineR& L = LINE_R[k]; int g = s.agg < 0 ? -1 : s.agg == nd.live[1];
+      if (L.contrib == s.bet[nd.live[0]] && L.agg == g && !L.r[0].empty() && !L.r[1].empty()) nd.lineR = (int)k;
+    }
     return id;
   }
   auto o = options(s, actor);
@@ -383,7 +413,9 @@ static void payoff(const Node& nd, const int* cls, double* u, int n, const int* 
   equityOf(lc, nd.nLive, e, lcards, deal ? deal + 2 * n : nullptr, 52 - 2 * n, rng);
   if (nd.kind == 2) {
     int kk = min(nd.nLive, 4) - 2; double t = 0;
-    for (int k = 0; k < nd.nLive; k++) { e[k] *= RZ[kk][nd.posCls[k]][nd.live[k] == nd.agg ? 1 : 0]; t += e[k]; }
+    for (int k = 0; k < nd.nLive; k++) {
+      e[k] *= nd.lineR >= 0 ? LINE_R[nd.lineR].r[k][lc[k]] : RZ[kk][nd.posCls[k]][nd.live[k] == nd.agg ? 1 : 0]; t += e[k];
+    }
     for (int k = 0; k < nd.nLive; k++) e[k] = t > 0 ? e[k] / t : 1.0 / nd.nLive;
   }
   for (int k = 0; k < nd.nLive; k++) u[nd.live[k]] += e[k] * nd.pot;
@@ -484,6 +516,31 @@ struct Solver {
     }
     return v;
   }
+  // Heads-up: the button's expected result (bb/100) when both play the average strategy.
+  double buttonValue() {
+    double tot = 0, pairs = 0;
+    function<double(int, vector<double>, vector<double>)> ev = [&](int id, vector<double> a, vector<double> b) -> double {
+      const Node& nd = T.nodes[id];
+      if (nd.player < 0) {
+        double acc = 0, u[MAXP]; int cls[2];
+        for (int c = 0; c < NC; c++) for (int d = 0; d < NC; d++) {
+          double w = a[c] * b[d] * W2[c * NC + d]; if (w == 0) continue;
+          cls[0] = c; cls[1] = d; payoff(nd, cls, u, 2); acc += w * u[0];
+        }
+        return acc;
+      }
+      double v = 0, s[4];
+      for (int k = 0; k < nd.nA; k++) {
+        auto x = nd.player == 0 ? a : b;
+        for (int c = 0; c < NC; c++) { avgStrategy(nd, c, s); x[c] *= s[k]; }
+        v += nd.player == 0 ? ev(nd.child[k], x, b) : ev(nd.child[k], a, x);
+      }
+      return v;
+    };
+    for (double w : W2) pairs += w;
+    tot = ev(0, vector<double>(NC, 1.0), vector<double>(NC, 1.0));
+    return tot / pairs / BB * 100;
+  }
   double exploitability() {
     double total = 0, pairs = 0;
     for (int c = 0; c < NC; c++) for (int d = 0; d < NC; d++) pairs += W2[c * NC + d];
@@ -520,8 +577,10 @@ struct Solver {
 
   // Writes the strategies of nodes worth embedding: reached with probability >= tau on the equilibrium path,
   // or >= tauDev after one player (the human) deviates once.
+  // A negative tau keeps every node.
   void write(const string& path, double tau, double tauDev, const string& meta) {
     vector<char> keep(T.nodes.size(), 0);
+    if (tau < 0) for (size_t id = 0; id < T.nodes.size(); id++) keep[id] = T.nodes[id].player >= 0;
     vector<vector<double>> ranges(T.n, vector<double>(NC));
     for (int p = 0; p < T.n; p++) for (int c = 0; c < NC; c++) ranges[p][c] = comboCount[c];
     function<void(int, double, bool)> dfs = [&](int id, double reach, bool dev) {
@@ -592,7 +651,7 @@ static int cmdEvaldump(int count, uint64_t seed) {
 static int cmdSolve(int argc, char** argv) {
   string dir = argv[2]; int n = atoi(argv[3]); double seconds = atof(argv[4]); string out = argv[5];
   int threads = max(1, (int)thread::hardware_concurrency() - 1);
-  string rz; bool caf = false; double tau = 0.002, tauDev = 0.005, logEvery = 60; uint64_t seed = 1;
+  string rz, lineR; bool caf = false; double tau = 0.002, tauDev = 0.005, logEvery = 60; uint64_t seed = 1;
   for (int i = 6; i < argc; i++) {
     string a = argv[i];
     if (a == "--threads") threads = atoi(argv[++i]);
@@ -603,11 +662,17 @@ static int cmdSolve(int argc, char** argv) {
     else if (a == "--seed") seed = strtoull(argv[++i], nullptr, 10);
     else if (a == "--log-every") logEvery = atof(argv[++i]);
     else if (a == "--mc4") MC4 = atoi(argv[++i]);
+    else if (a == "--stack-bb") { STACK = jsRound(atof(argv[++i]) * BB); SHALLOW = true; }
+    else if (a == "--line-realization") lineR = argv[++i];
+    else if (a == "--all") tau = tauDev = -1;
+    else if (a == "--open-bb") OPEN_BB = atof(argv[++i]);
     else { fprintf(stderr, "unknown option %s\n", a.c_str()); return 2; }
   }
+  if (SHALLOW && n != 2) { fprintf(stderr, "--stack-bb is for heads-up tables only\n"); return 2; }
   loadTables(dir);
   defaultRealization(caf);
   if (!rz.empty() && !caf) loadRealization(rz);
+  if (!lineR.empty()) loadLineRealization(lineR);
   Solver S(n);
   int dec = 0; for (auto& nd : S.T.nodes) if (nd.player >= 0) dec++;
   fprintf(stderr, "n=%d decision nodes=%d infoset floats=%lld (%.2f GB for both tables) threads=%d budget=%.0fs\n",
@@ -631,8 +696,10 @@ static int cmdSolve(int argc, char** argv) {
   double el = chrono::duration<double>(chrono::steady_clock::now() - t0).count();
   string ex = n == 2 ? to_string(S.exploitability()) : "null";
   fprintf(stderr, "[n=%d done %.0fs] iters=%lld exploitability=%s %s\n", n, el, S.iters.load(), ex.c_str(), S.summary().c_str());
+  double value = n == 2 ? S.buttonValue() : 0;
+  if (n == 2) fprintf(stderr, "stack %.1fbb, open %.2fbb: button wins %+.2f bb/100\n", STACK / (double)BB, OPEN_BB, value);
   ostringstream meta;
-  meta << "{\"seconds\":" << el << ",\"iters\":" << S.iters.load() << ",\"threads\":" << threads << ",\"seed\":" << seed
+  meta << "{\"stackBB\":" << STACK / (double)BB << ",\"openBB\":" << OPEN_BB << ",\"buttonBB100\":" << value << ",\"seconds\":" << el << ",\"iters\":" << S.iters.load() << ",\"threads\":" << threads << ",\"seed\":" << seed
        << ",\"checkAfterFlop\":" << (caf ? "true" : "false") << ",\"exploitabilityMbb\":" << ex << ",\"tau\":" << tau
        << ",\"tauDev\":" << tauDev << ",\"R\":[";
   for (int k = 0, i = 0; k < 3; k++) for (int q = 0; q < 3; q++) for (int a = 0; a < 2; a++, i++) meta << (i ? "," : "") << RZ[k][q][a];
@@ -648,6 +715,7 @@ int main(int argc, char** argv) {
   int hw = max(1, (int)thread::hardware_concurrency() - 1);
   if (cmd == "eqgen" && argc >= 3) return cmdEqgen(argv[2], argc > 3 ? atoi(argv[3]) : 20000, argc > 4 ? atoi(argv[4]) : 2000, hw);
   if (cmd == "solve" && argc >= 6) return cmdSolve(argc, argv);
+  if (cmd == "tree" && argc >= 4) { STACK = jsRound(atof(argv[3]) * BB); SHALLOW = true; }
   if (cmd == "tree" && argc >= 3) return cmdTree(atoi(argv[2]));
   if (cmd == "evaldump" && argc >= 4) return cmdEvaldump(atoi(argv[2]), strtoull(argv[3], nullptr, 10));
   fprintf(stderr, "bad arguments\n");

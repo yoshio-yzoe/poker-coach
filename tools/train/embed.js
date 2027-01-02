@@ -21,7 +21,10 @@ function quantize(p) {
   return fl.slice(0, -1);
 }
 
-function encodeNode(node) {
+function encodeNode(node) { return encodeSpot(node, node.acts.length); }
+// Shallow tables store the action letters instead of their number.
+const encodeShallowNode = (node) => encodeSpot(node, node.acts);
+function encodeSpot(node, acts) {
   const A = node.acts.length, groups = [];
   for (let c = 0; c < NC; c++) groups.push(quantize(node.p.slice(c * A, c * A + A)).map((v) => B64[v]).join(''));
   let out = '';
@@ -32,7 +35,7 @@ function encodeNode(node) {
     else { out += groups[c]; n = 1; }
     c += n;
   }
-  return `${node.key}|${A}|${out}`;
+  return `${node.key}|${acts}|${out}`;
 }
 
 function encodeFile(file) {
@@ -80,4 +83,4 @@ function main() {
 }
 
 if (require.main === module) main();
-module.exports = { quantize, encodeNode, B64 };
+module.exports = { quantize, encodeNode, encodeShallowNode, replaceBetween, B64 };

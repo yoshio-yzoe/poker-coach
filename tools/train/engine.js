@@ -55,7 +55,7 @@ function load({ html, mathRandom } = {}) {
 }
 
 // Plays one hand with every seat driven by the bot logic. `seats[i]` = {lvl, params, pf, post}
-// (pf / post: play the embedded preflop / heads-up postflop strategies).
+// (pf / post: play the embedded preflop / heads-up postflop strategies; old: not the shallow postflop table).
 // Seat i's actions are read assuming the strategy seat i really plays (lvl/pf), with the reading parameters of
 // seat reader(i), the observer.
 // Returns the chip result of each seat and the finished state.
@@ -66,7 +66,7 @@ function playHand(E, { np, btn, deckSeed, playSeed, seats, reader }) {
   ctx.__deck = rng(deckSeed);
   ctx.__play = rng(playSeed);
   run(`RNG.deck=globalThis.__deck;RNG.play=globalThis.__play;HOOK.human=-1;
-HOOK.lvl=i=>globalThis.__seats[i].lvl;HOOK.params=i=>globalThis.__seats[i].params;HOOK.pf=i=>!!globalThis.__seats[i].pf;HOOK.post=i=>!!globalThis.__seats[i].post;
+HOOK.lvl=i=>globalThis.__seats[i].lvl;HOOK.params=i=>globalThis.__seats[i].params;HOOK.pf=i=>!!globalThis.__seats[i].pf;HOOK.post=i=>!!globalThis.__seats[i].post;HOOK.shallow=i=>!globalThis.__seats[i].old;
 HOOK.read=i=>{const a=globalThis.__seats[i],o=globalThis.__seats[globalThis.__reader(i)];return {lvl:a.lvl,pf:!!a.pf,P:o.params};};
 SET.np=${np};G.btn=${(btn + np - 1) % np};startHand();`);
   const S = run('S');
